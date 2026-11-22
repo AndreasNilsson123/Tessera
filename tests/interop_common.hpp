@@ -562,7 +562,8 @@ inline void formatsExplained(const robust::Hooks& h) {
     EXPECT(tesseraCreateContext(&impossible, &ctx), TESSERA_ERROR_NO_MATCHING_CONFIG);
     CHECK(ctx == TESSERA_NULL_HANDLE);
     std::printf("  strict 64 samples: %s\n", tesseraGetLastErrorMessage());
-    CHECK(std::strstr(tesseraGetLastErrorMessage(), "samples") != nullptr);
+    CHECK(std::strstr(tesseraGetLastErrorMessage(), "sampl") !=
+          nullptr); // "samples", or "multisampling" where the driver lacks it
     int32_t steps = 0;
     EXPECT(tesseraGetAttempts(nullptr, 0, &steps), TESSERA_SUCCESS);
     CHECK(steps >= 1);
@@ -573,7 +574,7 @@ inline void formatsExplained(const robust::Hooks& h) {
     for (int32_t i = 0; i < got; ++i)
         explained =
             explained || (trace[static_cast<std::size_t>(i)].result == TESSERA_ERROR_NO_MATCHING_CONFIG &&
-                          std::strstr(trace[static_cast<std::size_t>(i)].detail, "samples") != nullptr);
+                          std::strstr(trace[static_cast<std::size_t>(i)].detail, "sampl") != nullptr);
     CHECK(explained);
     int32_t strictCount = -1;
     EXPECT(tesseraEnumerateConfigs(&impossible, nullptr, 0, &strictCount), TESSERA_SUCCESS);

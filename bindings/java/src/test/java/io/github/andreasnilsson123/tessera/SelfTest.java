@@ -135,9 +135,9 @@ public final class SelfTest {
         // A request nothing can serve: refused with the reason, and the trace says the same.
         final ContextConfig impossible = ContextConfig.builder().samples(64).build();
         final TesseraException no = expect(TesseraException.class, "64 samples, strict", () -> Context.create(impossible).close());
-        check(no.result() == Result.NO_MATCHING_CONFIG && no.getMessage().contains("samples"), "explained: " + no.getMessage());
+        check(no.result() == Result.NO_MATCHING_CONFIG && no.getMessage().contains("sampl"), "explained: " + no.getMessage());
         final java.util.List<Attempt> trace = Tessera.attempts();
-        check(!trace.isEmpty() && trace.stream().anyMatch(a -> a.result() == Result.NO_MATCHING_CONFIG && a.detail().contains("samples")),
+        check(!trace.isEmpty() && trace.stream().anyMatch(a -> a.result() == Result.NO_MATCHING_CONFIG && a.detail().contains("sampl")),
                 "the trace names the missing samples: " + trace);
         final ProbeReport rep = Tessera.probe(impossible);
         check(!rep.succeeded() && !rep.attempts().isEmpty(), "the probe carries the trace");

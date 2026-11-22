@@ -289,7 +289,7 @@ bool sameFormat(const CglFormat& a, const CglFormat& b) {
  */
 void listCglFormats(const CglApi& api, const TesseraContextConfig& c, const CglPlan& plan,
                     int32_t wantedRenderer, std::size_t stopAt, bool keepObjects, std::vector<CglFormat>& out,
-                    CGLError& lastError) {
+                    CGLError& lastError, std::string* closest = nullptr) {
     const bool strict = c.fallback == TESSERA_FALLBACK_STRICT;
     const FormatWish wish = makeWish(c, plan.samples, false, false);
     for (int32_t profile : plan.profiles) {
@@ -321,6 +321,13 @@ void listCglFormats(const CglApi& api, const TesseraContextConfig& c, const CglP
                 if (f.info.alphaSize < c.alphaBits)
                     f.relaxed |= TESSERA_RELAXED_ALPHA;
                 bool duplicate = strict && f.relaxed != 0; // a strict request lists only formats that meet it
+                if (duplicate && closest && closest->empty()) {
+                    *closest = "the framework's closest format has " + std::to_string(f.info.samples) +
+                               " samples (asked " + std::to_string(plan.samples) + "), depth " +
+                               std::to_string(f.info.depthSize) + " (asked " + std::to_string(c.depthBits) +
+                               "), stencil " + std::to_string(f.info.stencilSize) + " (asked " +
+                               std::to_string(c.stencilBits) + ")";
+                }
                 if (!duplicate)
                     for (const CglFormat& have : out)
                         duplicate = duplicate || sameFormat(have, f);
@@ -526,7 +533,8 @@ class CglBackend final : public Backend {
         const std::size_t wanted = c.configIndex != 0 ? c.configIndex : 1;
         std::vector<CglFormat> found;
         CGLError lastError = kNoError;
-        listCglFormats(api, c, plan, wantedRenderer, wanted, true, found, lastError);
+        std::string closest;
+        listCglFormats(api, c, plan, wantedRenderer, wanted, true, found, lastError, &closest);
         CGLPixelFormatObj pf = nullptr;
         int32_t chosenProfile = kProfileLegacy;
         bool relaxedLogged = false;
@@ -550,7 +558,8 @@ class CglBackend final : public Backend {
                 c.configIndex != 0 && !found.empty()
                     ? "configIndex is beyond the pixel formats the framework offers for this request"
                     : (lastError == kNoError
-                           ? std::string("no CGL pixel format matches the requested configuration")
+                           ? std::string("no CGL pixel format matches the requested configuration") +
+                                 (closest.empty() ? std::string() : ": " + closest)
                            : cglErrorText(api, "no CGL pixel format matches the requested configuration",
                                           lastError));
             traceConfig(TESSERA_ERROR_NO_MATCHING_CONFIG, 0, 0, why);
