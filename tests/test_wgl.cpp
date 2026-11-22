@@ -1161,44 +1161,65 @@ static void testSharingQuirk() {
     TesseraContextInfo pi = tesseraDefaultContextInfo();
     EXPECT(tesseraGetContextInfo(parent, &pi), TESSERA_SUCCESS);
 
-    TesseraContextConfig childCfg =
-        parentCfg; // the parent's format serves it, but its own best format is another one
-    childCfg.stencilBits = 0;
-    childCfg.alphaBits = 0;
-    childCfg.shareWith = parent;
+    // Two children whose own best format is not the parent's although the parent's serves them: one asks for
+    // less stencil and alpha (another format on the NVIDIA driver), one for a shallower depth buffer (another
+    // format on Microsoft's GDI Generic, which has 16-bit depth formats; NVIDIA has none, so there it gets
+    // the parent's format anyway).
+    TesseraContextConfig noStencil = parentCfg;
+    noStencil.stencilBits = 0;
+    noStencil.alphaBits = 0;
+    TesseraContextConfig shallow = parentCfg;
+    shallow.depthBits = 16;
+    shallow.stencilBits = 0;
+    shallow.alphaBits = 0;
+    TesseraContextConfig children[] = {noStencil, shallow};
+    for (TesseraContextConfig& ch : children)
+        ch.shareWith = parent;
 
     struct Case {
         const char* env;
-        int mustReuse; // 1 = the parent's format, 0 = not, -1 = whatever the driver's own identity says
+        int mustReuse; // 1 = the parent's format, 0 = the quirk is not applied, -1 = whatever the driver's
+                       // own identity says
     };
     const Case cases[] = {{"+wgl-gdi-generic-share-same-format", 1}, {"off", 0}, {"", -1}};
+    bool offMattered = false; // switched off, at least one child got another format or was refused: the quirk
+                              // is not dead code here
     for (const Case& c : cases) {
         _putenv_s("TESSERA_QUIRKS", c.env);
-        TesseraContext child = 0;
-        const TesseraResult r = tesseraCreateContext(&childCfg, &child);
-        const bool traced = quirkInTrace();
-        if (r == TESSERA_SUCCESS) {
-            TesseraContextInfo ci = tesseraDefaultContextInfo();
-            EXPECT(tesseraGetContextInfo(child, &ci), TESSERA_SUCCESS);
-            const bool reused = ci.configId == pi.configId;
-            std::printf("  TESSERA_QUIRKS='%s': child format %u, parent's %u, quirk in trace: %d\n", c.env,
-                        ci.configId, pi.configId, traced);
-            if (c.mustReuse >= 0)
-                CHECK(reused == (c.mustReuse == 1));
-            CHECK(traced == reused || !traced); // a quirk is only ever reported when it was applied
-            if (c.mustReuse == 1)
+        for (const TesseraContextConfig& childCfg : children) {
+            TesseraContext child = 0;
+            const TesseraResult r = tesseraCreateContext(&childCfg, &child);
+            const bool traced = quirkInTrace();
+            if (c.mustReuse == 1) {
                 CHECK(traced);
-            if (c.mustReuse == 0)
+            } else if (c.mustReuse == 0) {
                 CHECK(!traced);
-            EXPECT(tesseraDestroyContext(child), TESSERA_SUCCESS);
-        } else {
-            // Only where the driver needs the same format (GDI Generic) and the quirk is off: refused and
-            // explained.
-            std::printf("  TESSERA_QUIRKS='%s': refused: %s\n", c.env, tesseraGetLastErrorMessage());
-            CHECK(c.mustReuse == 0 || c.mustReuse == -1);
-            CHECK(r == TESSERA_ERROR_NO_MATCHING_CONFIG);
+            }
+            if (r == TESSERA_SUCCESS) {
+                TesseraContextInfo ci = tesseraDefaultContextInfo();
+                EXPECT(tesseraGetContextInfo(child, &ci), TESSERA_SUCCESS);
+                const bool reused = ci.configId == pi.configId;
+                std::printf("  TESSERA_QUIRKS='%s': child format %u, parent's %u, quirk in trace: %d\n",
+                            c.env, ci.configId, pi.configId, traced);
+                if (c.mustReuse == 1)
+                    CHECK(reused);
+                if (traced)
+                    CHECK(reused); // a quirk is only reported when it acted
+                if (c.mustReuse == 0 && !reused)
+                    offMattered = true;
+                EXPECT(tesseraDestroyContext(child), TESSERA_SUCCESS);
+            } else {
+                // Only where the driver needs the same format (GDI Generic) and the quirk is off: refused and
+                // explained.
+                std::printf("  TESSERA_QUIRKS='%s': refused: %s\n", c.env, tesseraGetLastErrorMessage());
+                CHECK(c.mustReuse == 0 || (c.mustReuse == -1 && !traced));
+                CHECK(r == TESSERA_ERROR_NO_MATCHING_CONFIG);
+                if (c.mustReuse == 0)
+                    offMattered = true;
+            }
         }
     }
+    CHECK(offMattered);
     _putenv_s("TESSERA_QUIRKS", "");
     EXPECT(tesseraDestroyContext(parent), TESSERA_SUCCESS);
 }
