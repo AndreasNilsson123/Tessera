@@ -57,7 +57,8 @@ set(TESSERA_CORE_SOURCES
     src/platform/builtin.cpp
     src/platform/common/arb_context.cpp
     src/platform/common/gl_debug.cpp
-    src/platform/common/gl_query.cpp)
+    src/platform/common/gl_query.cpp
+    src/platform/common/quirks.cpp)
 if(WIN32)
     list(APPEND TESSERA_CORE_SOURCES
         src/platform/win32/window_host.cpp

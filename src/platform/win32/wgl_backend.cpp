@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <mutex>
 #include <string>
 #include <utility>
@@ -20,6 +21,7 @@
 #include "platform/common/format_rank.hpp"
 #include "platform/common/gl_debug.hpp"
 #include "platform/common/gl_query.hpp"
+#include "platform/common/quirks.hpp"
 #include "platform/common/share_format.hpp"
 #include "platform/common/swap_control.hpp"
 #include "platform/common/version_negotiation.hpp"
@@ -79,6 +81,12 @@ class WglShared {
     const WglApi* api = nullptr;
     WindowHost host;
     ExtFns fn;
+    DriverIdentity
+        identity; // who the OpenGL driver is, read from the bootstrap context (valid after initExtensions)
+    // The pixel formats of the hidden windows' device, by drawable kind (pbuffer or window): listing them is
+    // one driver call per format, so it is done once, and never cached when a call failed.
+    mutable std::mutex formatMutex;
+    mutable std::map<bool, std::vector<FormatCandidate>> formatCache;
 
     bool has(const char* extension) const {
         return std::find(exts_.begin(), exts_.end(), extension) != exts_.end();
@@ -122,6 +130,18 @@ class WglShared {
                 break;
             }
             resolve();
+            {
+                using GetString = const unsigned char*(WINAPI*)(unsigned);
+                const auto getString = reinterpret_cast<GetString>(api->lib.symbol("glGetString"));
+                auto text = [&](unsigned name) {
+                    const unsigned char* s = getString ? getString(name) : nullptr;
+                    return s ? std::string(reinterpret_cast<const char*>(s)) : std::string();
+                };
+                identity.backend = "wgl";
+                identity.vendor = text(0x1F00);   // GL_VENDOR
+                identity.renderer = text(0x1F01); // GL_RENDERER
+                identity.version = text(0x1F02);  // GL_VERSION
+            }
             const char* list = nullptr;
             if (fn.getExtensionsString)
                 list = fn.getExtensionsString(window.dc);
@@ -326,7 +346,8 @@ bool setPixelFormat(HDC dc, int pf) {
  * sRGB); without it the GDI list is all there is. Formats that run on Microsoft's software renderer are left
  * out when the machine has a driver of its own: nobody asks for them by accident and a request must not end
  * up there. */
-std::vector<FormatCandidate> listPixelFormats(const WglShared& sh, HDC dc, bool pbuffer) {
+std::vector<FormatCandidate> buildPixelFormats(const WglShared& sh, HDC dc, bool pbuffer, bool& complete) {
+    complete = true;
     std::vector<FormatCandidate> out;
     int count = 0;
     const bool haveArb = sh.fn.getPixelFormatAttribiv != nullptr && sh.has("WGL_ARB_pixel_format");
@@ -335,6 +356,8 @@ std::vector<FormatCandidate> listPixelFormats(const WglShared& sh, HDC dc, bool 
         int n = 0;
         if (sh.fn.getPixelFormatAttribiv(dc, 1, 0, 1, &key, &n) && n > 0)
             count = n;
+        else
+            complete = false;
     }
     if (count > 0) {
         std::vector<int> keys = {pbuffer ? kWglDrawToPbuffer : kWglDrawToWindow,
@@ -361,8 +384,10 @@ std::vector<FormatCandidate> listPixelFormats(const WglShared& sh, HDC dc, bool 
         for (int pf = 1; pf <= count; ++pf) {
             std::fill(values.begin(), values.end(), 0);
             if (!sh.fn.getPixelFormatAttribiv(dc, pf, 0, static_cast<UINT>(keys.size()), keys.data(),
-                                              values.data()))
+                                              values.data())) {
+                complete = false;
                 continue;
+            }
             if (!values[0] || !values[1])
                 continue; // cannot draw to this kind of drawable, or not with OpenGL
             if (values[3] != kWglTypeRgba && values[3] != kWglTypeRgbaFloat)
@@ -422,12 +447,30 @@ std::vector<FormatCandidate> listPixelFormats(const WglShared& sh, HDC dc, bool 
     return out;
 }
 
+/* The formats, from the cache where the device context is one of our own hidden windows (`cacheable`): a
+ * window of the caller's may be on another GPU's monitor and has its own list. */
+std::vector<FormatCandidate> listPixelFormats(const WglShared& sh, HDC dc, bool pbuffer, bool cacheable) {
+    if (cacheable) {
+        std::lock_guard<std::mutex> lock(sh.formatMutex);
+        const auto it = sh.formatCache.find(pbuffer);
+        if (it != sh.formatCache.end())
+            return it->second;
+    }
+    bool complete = true;
+    std::vector<FormatCandidate> list = buildPixelFormats(sh, dc, pbuffer, complete);
+    if (cacheable && complete && !list.empty()) {
+        std::lock_guard<std::mutex> lock(sh.formatMutex);
+        sh.formatCache[pbuffer] = list;
+    }
+    return list;
+}
+
 /* The request against what the driver offers: the ranked formats that can serve it. Strict requests list only
  * the ones that meet everything; best effort also the ones that meet the part it may give up. A strict
  * request for an extension feature the driver lacks has none (and says so in the last-error message). */
 TesseraResult rankPixelFormats(const WglShared& sh, HDC dc, const TesseraContextConfig& c, bool pbuffer,
                                std::vector<FormatCandidate>& all, std::vector<RankedFormat>& ranked,
-                               std::string& why) {
+                               std::string& why, bool cacheable = true) {
     FormatRequest request;
     if (TesseraResult r = gateFormatFeatures(
             c, "WGL_", [&sh](const char* e) { return sh.has(e); }, request);
@@ -436,7 +479,7 @@ TesseraResult rankPixelFormats(const WglShared& sh, HDC dc, const TesseraContext
         ranked.clear();
         return r;
     }
-    all = listPixelFormats(sh, dc, pbuffer);
+    all = listPixelFormats(sh, dc, pbuffer, cacheable);
     const FormatWish wish =
         makeWish(c, request.samples, request.srgb, (c.flags & TESSERA_FLAG_DOUBLE_BUFFER) != 0);
     ranked = rankFormats(wish, all);
@@ -449,11 +492,12 @@ TesseraResult rankPixelFormats(const WglShared& sh, HDC dc, const TesseraContext
  * names. Every format tried is recorded in the attempt trace. On success `pfOut` is set (and, for windows,
  * applied). */
 TesseraResult negotiatePixelFormat(const WglShared& sh, HDC dc, const TesseraContextConfig& c, bool pbuffer,
-                                   int& pfOut) {
+                                   int& pfOut, bool cacheable = true) {
     std::vector<FormatCandidate> all;
     std::vector<RankedFormat> ranked;
     std::string why;
-    if (TesseraResult r = rankPixelFormats(sh, dc, c, pbuffer, all, ranked, why); r != TESSERA_SUCCESS) {
+    if (TesseraResult r = rankPixelFormats(sh, dc, c, pbuffer, all, ranked, why, cacheable);
+        r != TESSERA_SUCCESS) {
         traceConfig(r, 0, 0, why);
         return r;
     }
@@ -769,12 +813,14 @@ class WglBackend final : public Backend {
             return fail(TESSERA_ERROR_PLATFORM, error);
         ctx->dc = ctx->window.dc;
 
-        // Sharing: a parent's pixel format that already serves the request is used as it is. Drivers (NVIDIA)
-        // refuse to share between formats with different depth buffers, and a format that serves the request
-        // is what was asked for anyway.
+        // Sharing: Microsoft's GDI Generic renderer refuses to share between two different pixel formats, so
+        // there (quirk wgl-gdi-generic-share-same-format, docs/quirks.md) a parent's format that already
+        // serves the request is used as it is. Every other driver chooses its own format by the ranking.
         bool reusedParentFormat = false;
         if (parent && !wantPbuffer && !parent->pbuffer && parent->pixelFormat > 0 && c.configIndex == 0 &&
-            formatServesRequest(c, parent->info) && setPixelFormat(ctx->dc, parent->pixelFormat)) {
+            formatServesRequest(c, parent->info) &&
+            quirkApplies("wgl-gdi-generic-share-same-format", sh->identity) &&
+            setPixelFormat(ctx->dc, parent->pixelFormat)) {
             ctx->pixelFormat = parent->pixelFormat;
             reusedParentFormat = true;
             logf(TESSERA_LOG_DEBUG, "WGL: sharing with a parent, using its pixel format %d",
@@ -865,7 +911,7 @@ class WglBackend final : public Backend {
                 return fail(TESSERA_ERROR_INVALID_ARGUMENT,
                             "the window has no pixel format and TESSERA_ATTACH_ALLOW_PIXEL_FORMAT was not "
                             "given: Tessera does not modify windows it does not own");
-            if (TesseraResult r = negotiatePixelFormat(*sh, ctx->dc, c, false, ctx->pixelFormat);
+            if (TesseraResult r = negotiatePixelFormat(*sh, ctx->dc, c, false, ctx->pixelFormat, false);
                 r != TESSERA_SUCCESS)
                 return r;
         }

@@ -6,8 +6,10 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -46,9 +48,15 @@ constexpr int kGlxLateSwapsTearExt = 0x20F3;
  * resolved extension entry points. A single connection is required because GLX share groups only work between
  * contexts that live on the same connection. Xlib is made thread-safe once, before the connection is opened.
  */
+struct GlxFormats; // below
 class GlxShared {
   public:
     const LinuxApi* api = nullptr;
+    // The server's framebuffer configurations by (pbuffer, float, visual): one driver round trip per
+    // attribute per configuration, so listed once, and never cached when a query failed. Defined with
+    // GlxFormats.
+    mutable std::mutex formatMutex;
+    mutable std::map<std::tuple<bool, bool, int>, std::shared_ptr<const GlxFormats>> formatCache;
     Display* dpy = nullptr;
     int screen = 0;
     int errorBase = 0;
@@ -362,6 +370,13 @@ class GlxContext final : public ContextObject {
 
 // ---- framebuffer configuration --------------------------------------------------------------------
 
+int attribChecked(const GlxShared& sh, GLXFBConfig fb, int key, bool& complete) {
+    int value = 0;
+    if (sh.api->glx.glXGetFBConfigAttrib(sh.dpy, fb, key, &value) != 0)
+        complete = false;
+    return value;
+}
+
 int attrib(const GlxShared& sh, GLXFBConfig fb, int key) {
     int value = 0;
     sh.api->glx.glXGetFBConfigAttrib(sh.dpy, fb, key, &value);
@@ -382,7 +397,8 @@ struct GlxFormats {
 };
 
 /* `visualId` != 0 lists only the configurations of that X visual (a caller's window has exactly one). */
-GlxFormats listFbConfigs(const GlxShared& sh, bool pbuffer, bool floatColor, int visualId) {
+GlxFormats buildFbConfigs(const GlxShared& sh, bool pbuffer, bool floatColor, int visualId, bool& complete) {
+    complete = true;
     GlxFormats out;
     std::vector<int> attribs = {kGlxDrawableType, pbuffer ? kGlxPbufferBit : kGlxWindowBit, kGlxRenderType,
                                 floatColor ? kGlxRgbaFloatBit : kGlxRgbaBit};
@@ -391,34 +407,37 @@ GlxFormats listFbConfigs(const GlxShared& sh, bool pbuffer, bool floatColor, int
     attribs.push_back(0);
     int count = 0;
     GLXFBConfig* list = sh.api->glx.glXChooseFBConfig(sh.dpy, sh.screen, attribs.data(), &count);
-    if (!list)
+    if (!list) {
+        complete = false;
         return out;
+    }
     const bool haveSrgb = sh.has("GLX_ARB_framebuffer_sRGB") || sh.has("GLX_EXT_framebuffer_sRGB");
     for (int i = 0; i < count; ++i) {
         GLXFBConfig fb = list[i];
-        if (!attrib(sh, fb, kGlxXRenderable))
+        if (!attribChecked(sh, fb, kGlxXRenderable, complete))
             continue;
-        if (!pbuffer && !floatColor && attrib(sh, fb, kGlxXVisualType) != kGlxTrueColor)
+        if (!pbuffer && !floatColor && attribChecked(sh, fb, kGlxXVisualType, complete) != kGlxTrueColor)
             continue;
         FormatCandidate c;
-        c.id = attrib(sh, fb, kGlxFbConfigId);
-        c.floatColor = (attrib(sh, fb, kGlxRenderType) & kGlxRgbaFloatBit) != 0 && floatColor;
-        c.doubleBuffer = attrib(sh, fb, kGlxDoubleBuffer) != 0;
-        c.stereo = attrib(sh, fb, kGlxStereo) != 0;
-        c.red = attrib(sh, fb, kGlxRedSize);
-        c.green = attrib(sh, fb, kGlxGreenSize);
-        c.blue = attrib(sh, fb, kGlxBlueSize);
-        c.alpha = attrib(sh, fb, kGlxAlphaSize);
-        c.depth = attrib(sh, fb, kGlxDepthSize);
-        c.stencil = attrib(sh, fb, kGlxStencilSize);
-        c.samples = attrib(sh, fb, kGlxSamples);
-        c.srgb = haveSrgb && attrib(sh, fb, kGlxFramebufferSrgb) != 0;
-        const int caveat = attrib(sh, fb, kGlxConfigCaveat);
+        c.id = attribChecked(sh, fb, kGlxFbConfigId, complete);
+        c.floatColor =
+            (attribChecked(sh, fb, kGlxRenderType, complete) & kGlxRgbaFloatBit) != 0 && floatColor;
+        c.doubleBuffer = attribChecked(sh, fb, kGlxDoubleBuffer, complete) != 0;
+        c.stereo = attribChecked(sh, fb, kGlxStereo, complete) != 0;
+        c.red = attribChecked(sh, fb, kGlxRedSize, complete);
+        c.green = attribChecked(sh, fb, kGlxGreenSize, complete);
+        c.blue = attribChecked(sh, fb, kGlxBlueSize, complete);
+        c.alpha = attribChecked(sh, fb, kGlxAlphaSize, complete);
+        c.depth = attribChecked(sh, fb, kGlxDepthSize, complete);
+        c.stencil = attribChecked(sh, fb, kGlxStencilSize, complete);
+        c.samples = attribChecked(sh, fb, kGlxSamples, complete);
+        c.srgb = haveSrgb && attribChecked(sh, fb, kGlxFramebufferSrgb, complete) != 0;
+        const int caveat = attribChecked(sh, fb, kGlxConfigCaveat, complete);
         if (caveat == kGlxSlowConfig)
             c.caveats |= TESSERA_CAVEAT_SLOW;
         else if (caveat == kGlxNonConformantConfig)
             c.caveats |= TESSERA_CAVEAT_NON_CONFORMANT;
-        const int vid = attrib(sh, fb, kGlxVisualId);
+        const int vid = attribChecked(sh, fb, kGlxVisualId, complete);
         c.nativeVisual = vid != 0;
         if (out.handle.count(c.id))
             continue; // an id is unique; a repeat would break the ranking's tie-break
@@ -428,6 +447,24 @@ GlxFormats listFbConfigs(const GlxShared& sh, bool pbuffer, bool floatColor, int
     }
     sh.api->xlib.XFree(list);
     return out;
+}
+
+/* The configurations, from the cache when a full list was read before. */
+GlxFormats listFbConfigs(const GlxShared& sh, bool pbuffer, bool floatColor, int visualId) {
+    const auto key = std::make_tuple(pbuffer, floatColor, visualId);
+    {
+        std::lock_guard<std::mutex> lock(sh.formatMutex);
+        const auto it = sh.formatCache.find(key);
+        if (it != sh.formatCache.end())
+            return *it->second;
+    }
+    bool complete = true;
+    GlxFormats formats = buildFbConfigs(sh, pbuffer, floatColor, visualId, complete);
+    if (complete && !formats.all.empty()) {
+        std::lock_guard<std::mutex> lock(sh.formatMutex);
+        sh.formatCache[key] = std::make_shared<const GlxFormats>(formats);
+    }
+    return formats;
 }
 
 /* The request against what the server offers. `lenient`: a window's visual is whatever its owner made it, so

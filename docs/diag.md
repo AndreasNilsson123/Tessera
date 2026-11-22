@@ -57,6 +57,12 @@ the tool decides what a driver can do. Exit status 0 when the request works, 1 w
 The normal report also lists, per backend, how many framebuffer formats serve the baseline request (and the best), and says whether the
 baseline context renders on hardware or software; every case shows `hardware|software`, the format id and what it gave up (ADR 0019).
 
+## Evidence for an issue (`--report`)
+
+`tessera-diag --report` prints the `--json` report plus, per backend, `glExtensions` (every OpenGL extension of a default context) and
+`quirks` (the driver quirks that apply, see `quirks.md`). Display names (`DISPLAY`, `WAYLAND_DISPLAY`) are replaced by `(set)`; nothing is
+sent anywhere. Attach it to an issue, and to a pull request that adds a driver quirk.
+
 ## Not covered
 
 It does not list GPUs or EGL devices (only the one the backend picks), does not run drawing tests, and cannot see a driver's

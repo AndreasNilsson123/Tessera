@@ -91,6 +91,8 @@ the machines that have no stored run (the hosted CI runners, macOS).
 
 <!-- compat:generated:end -->
 
+Driver-specific workarounds, with their evidence and when each was last seen, are in [quirks.md](quirks.md).
+
 ## Sharing between contexts, measured (ABI 0.15.0)
 
 `tests/interop_common.hpp: sharingExplained` creates a parent, then a context with `shareWith` for each difference below, and prints

@@ -1130,6 +1130,79 @@ static void testAdapterIds() {
 static void testSharingExplained() {
     interop::sharingExplained(wglHooks());
 }
+// Driver quirk wgl-gdi-generic-share-same-format (ROADMAP 12.3, docs/quirks.md): a child that shares with a
+// parent takes the parent's pixel format when that serves the request. It applies by itself on Microsoft's
+// GDI Generic renderer (the hosted runner), and TESSERA_QUIRKS=+id forces it anywhere, so the effect is
+// checked on any driver: switched on, the child has the parent's format and the trace says why; switched off,
+// it has its own best format (on GDI Generic, where sharing needs the same format, the create is refused and
+// explained instead).
+static bool quirkInTrace() {
+    int32_t n = 0;
+    tesseraGetAttempts(nullptr, 0, &n);
+    std::vector<TesseraAttempt> steps(static_cast<std::size_t>(n > 0 ? n : 1), tesseraDefaultAttempt());
+    tesseraGetAttempts(steps.data(), n, &n);
+    for (int32_t i = 0; i < n; ++i)
+        if (steps[static_cast<std::size_t>(i)].kind == TESSERA_ATTEMPT_QUIRK &&
+            std::strcmp(steps[static_cast<std::size_t>(i)].detail, "wgl-gdi-generic-share-same-format") == 0)
+            return true;
+    return false;
+}
+
+static void testSharingQuirk() {
+    TesseraContextConfig parentCfg = baseConfig();
+    parentCfg.fallback = TESSERA_FALLBACK_BEST_EFFORT;
+    parentCfg.depthBits = 24;
+    parentCfg.stencilBits = 8;
+    parentCfg.alphaBits = 8;
+    TesseraContext parent = 0;
+    EXPECT(tesseraCreateContext(&parentCfg, &parent), TESSERA_SUCCESS);
+    if (!parent)
+        return;
+    TesseraContextInfo pi = tesseraDefaultContextInfo();
+    EXPECT(tesseraGetContextInfo(parent, &pi), TESSERA_SUCCESS);
+
+    TesseraContextConfig childCfg =
+        parentCfg; // the parent's format serves it, but its own best format is another one
+    childCfg.stencilBits = 0;
+    childCfg.alphaBits = 0;
+    childCfg.shareWith = parent;
+
+    struct Case {
+        const char* env;
+        int mustReuse; // 1 = the parent's format, 0 = not, -1 = whatever the driver's own identity says
+    };
+    const Case cases[] = {{"+wgl-gdi-generic-share-same-format", 1}, {"off", 0}, {"", -1}};
+    for (const Case& c : cases) {
+        _putenv_s("TESSERA_QUIRKS", c.env);
+        TesseraContext child = 0;
+        const TesseraResult r = tesseraCreateContext(&childCfg, &child);
+        const bool traced = quirkInTrace();
+        if (r == TESSERA_SUCCESS) {
+            TesseraContextInfo ci = tesseraDefaultContextInfo();
+            EXPECT(tesseraGetContextInfo(child, &ci), TESSERA_SUCCESS);
+            const bool reused = ci.configId == pi.configId;
+            std::printf("  TESSERA_QUIRKS='%s': child format %u, parent's %u, quirk in trace: %d\n", c.env,
+                        ci.configId, pi.configId, traced);
+            if (c.mustReuse >= 0)
+                CHECK(reused == (c.mustReuse == 1));
+            CHECK(traced == reused || !traced); // a quirk is only ever reported when it was applied
+            if (c.mustReuse == 1)
+                CHECK(traced);
+            if (c.mustReuse == 0)
+                CHECK(!traced);
+            EXPECT(tesseraDestroyContext(child), TESSERA_SUCCESS);
+        } else {
+            // Only where the driver needs the same format (GDI Generic) and the quirk is off: refused and
+            // explained.
+            std::printf("  TESSERA_QUIRKS='%s': refused: %s\n", c.env, tesseraGetLastErrorMessage());
+            CHECK(c.mustReuse == 0 || c.mustReuse == -1);
+            CHECK(r == TESSERA_ERROR_NO_MATCHING_CONFIG);
+        }
+    }
+    _putenv_s("TESSERA_QUIRKS", "");
+    EXPECT(tesseraDestroyContext(parent), TESSERA_SUCCESS);
+}
+
 static void testFormatsExplained() {
     interop::formatsExplained(wglHooks());
 }
@@ -1266,6 +1339,7 @@ int main() {
         {"adapter ids", testAdapterIds},
         {"sharing explained", testSharingExplained},
         {"formats explained", testFormatsExplained},
+        {"sharing quirk", testSharingQuirk},
         {"window format handoff", testWindowFormatHandoff},
         {"context priority", testContextPriority},
         {"GPU selection", testAdapterSelection},

@@ -8,8 +8,10 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -316,9 +318,14 @@ void noteIfHostInitialised(const EglFns& f, EGLDisplay d, const char* platform) 
          platform);
 }
 
+struct EglFormats; // below
 class EglShared {
   public:
     const EglApi* api = nullptr;
+    // The display's configurations by (surface kind, renderable type, float): one driver call per attribute
+    // per configuration, so listed once, and never cached when a call failed.
+    mutable std::mutex formatMutex;
+    mutable std::map<std::tuple<int, int, bool>, std::shared_ptr<const EglFormats>> formatCache;
     EGLDisplay dpy = nullptr;
     int major = 0, minor = 0;
     std::string platform;
@@ -789,8 +796,9 @@ struct EglFormats {
     std::map<int64_t, EGLint> visual;
 };
 
-EglFormats listConfigs(const EglShared& sh, const TesseraContextConfig& c, const EglPlan& plan,
-                       EGLint surfaceBit) {
+EglFormats buildConfigs(const EglShared& sh, const TesseraContextConfig& c, const EglPlan& plan,
+                        EGLint surfaceBit, bool& complete) {
+    complete = true;
     const EglFns& f = sh.api->fn;
     EglFormats out;
     EGLint renderable = kOpenGlBit;
@@ -801,16 +809,21 @@ EglFormats listConfigs(const EglShared& sh, const TesseraContextConfig& c, const
         attribs.insert(attribs.end(), {kColorComponentType, kColorComponentFloat});
     attribs.push_back(kNone);
     EGLint count = 0;
-    if (!f.eglChooseConfig(sh.dpy, attribs.data(), nullptr, 0, &count) || count <= 0)
+    if (!f.eglChooseConfig(sh.dpy, attribs.data(), nullptr, 0, &count) || count <= 0) {
+        complete = false;
         return out;
+    }
     std::vector<EGLConfig> configs(static_cast<std::size_t>(count));
-    if (!f.eglChooseConfig(sh.dpy, attribs.data(), configs.data(), count, &count) || count <= 0)
+    if (!f.eglChooseConfig(sh.dpy, attribs.data(), configs.data(), count, &count) || count <= 0) {
+        complete = false;
         return out;
+    }
     const bool window = (surfaceBit & kWindowBit) != 0;
     for (EGLint i = 0; i < count; ++i) {
         auto attr = [&](EGLint key) {
             EGLint v = 0;
-            f.eglGetConfigAttrib(sh.dpy, configs[static_cast<std::size_t>(i)], key, &v);
+            if (!f.eglGetConfigAttrib(sh.dpy, configs[static_cast<std::size_t>(i)], key, &v))
+                complete = false;
             return static_cast<int>(v);
         };
         FormatCandidate fc;
@@ -838,6 +851,29 @@ EglFormats listConfigs(const EglShared& sh, const TesseraContextConfig& c, const
         out.all.push_back(fc);
     }
     return out;
+}
+
+/* The configurations, from the cache when a full list was read before. */
+EglFormats listConfigs(const EglShared& sh, const TesseraContextConfig& c, const EglPlan& plan,
+                       EGLint surfaceBit) {
+    EGLint renderable = kOpenGlBit;
+    if (c.api == TESSERA_API_OPENGL_ES)
+        renderable = c.versionMajor >= 3 ? kOpenGlEs3Bit : kOpenGlEs2Bit;
+    const auto key =
+        std::make_tuple(static_cast<int>(surfaceBit), static_cast<int>(renderable), plan.floatColor);
+    {
+        std::lock_guard<std::mutex> lock(sh.formatMutex);
+        const auto it = sh.formatCache.find(key);
+        if (it != sh.formatCache.end())
+            return *it->second;
+    }
+    bool complete = true;
+    EglFormats formats = buildConfigs(sh, c, plan, surfaceBit, complete);
+    if (complete && !formats.all.empty()) {
+        std::lock_guard<std::mutex> lock(sh.formatMutex);
+        sh.formatCache[key] = std::make_shared<const EglFormats>(formats);
+    }
+    return formats;
 }
 
 /* The request against what the display offers. sRGB is a property of the surface in EGL, not of the config,

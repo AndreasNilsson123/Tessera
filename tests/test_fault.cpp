@@ -55,8 +55,27 @@ std::atomic<bool> g_fired{false};
 std::string g_firedName; // the call that was failed first (written once, before g_fired is set)
 std::atomic<bool> g_failuresOn{true};
 
+// Listing a display's framebuffer formats is one attribute query per configuration, hundreds in a row;
+// failing each of them would multiply the sweep (6791 points, 50 minutes on one Windows driver) without
+// testing anything new. Within a run of consecutive calls of the SAME entry point only the first kLongBurst
+// are injection points; every shorter burst (the context info reads about a dozen attributes in a row) is
+// covered in full.
+constexpr long kLongBurst = 16;
+std::atomic<const char*> g_lastName{nullptr};
+std::atomic<long> g_burst{0};
+
+bool burstTooLong(const char* name) {
+    if (g_lastName.load() == name)
+        return ++g_burst > kLongBurst;
+    g_lastName = name;
+    g_burst = 1;
+    return false;
+}
+
 bool inject(const char* name) {
     if (!g_failuresOn.load())
+        return false;
+    if (burstTooLong(name))
         return false;
     ++g_calls;
     if (g_persistent.load() && g_fired.load())

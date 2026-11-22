@@ -1,0 +1,30 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Tessera contributors
+//
+// The driver quirk table (ROADMAP 12.3, ADR 0020). One entry per behaviour of a specific driver that Tessera works around.
+// The rule: NO ENTRY WITHOUT A REPRODUCIBLE SYMPTOM, EVIDENCE AND A TEST THAT FAILS WHEN THE QUIRK IS SWITCHED OFF. A behaviour
+// that is the same on every driver, or that is detected by its failure and not by who the driver is, is not a quirk and does not
+// belong here (the code handles it generically).
+//
+// Read by C++ (quirks.cpp, as an X-macro) and by scripts/check-quirks.py (as Python: the macro is a call, adjacent string literals
+// are concatenated). Columns:
+//   id            stable name, used in TESSERA_QUIRKS, the log, the attempt trace and docs/quirks.md
+//   backend       "wgl", "glx", "egl", "cgl" ("" = any)
+//   vendor        substring of GL_VENDOR ("" = any)
+//   renderer      substring of GL_RENDERER ("" = any)
+//   os            "windows", "linux", "macos" ("" = any)
+//   driverMin/Max dotted driver version bounds taken from GL_VERSION ("NVIDIA 546.30", "Mesa 23.2.1"); "" = unbounded
+//   action        one of the closed set implemented in quirks.hpp (QuirkAction)
+//   symptom       what goes wrong without the workaround
+//   evidence      where it was seen (a CI run, a machine, a driver version)
+//   test          the test that fails when the quirk is switched off
+//   lastVerified  "<Tessera version> on <machine/driver>": the last time somebody saw the symptom (docs/quirks.md lists stale ones)
+
+QUIRK("wgl-gdi-generic-share-same-format", "wgl", "Microsoft", "GDI Generic", "windows", "", "",
+      "ReuseParentFormat",
+      "wglShareLists fails with 'the pixel format is invalid' between two contexts whose pixel formats differ, on Microsoft's GDI "
+      "Generic OpenGL 1.1 renderer (what a Windows machine without a graphics driver gets)",
+      "the hosted windows-2022 runner, CI run of commit b3d9e14 (a context sharing with a parent of another format failed; "
+      "docs/compat.md, 'Sharing between contexts, measured')",
+      "test_wgl 'sharing quirk' (the effect, forced on any driver); CI job wgl-integration (software GL) for the real renderer",
+      "0.16.0 on the hosted windows-2022 runner")

@@ -27,6 +27,9 @@ if(Python3_Interpreter_FOUND)
              --label "Windows 11, NVIDIA GeForce RTX 3060 Laptop (driver 546.30)"
              --label "WSL2 Ubuntu 22.04, Mesa 23.2 over Direct3D 12 (RTX 3060)"
              --check-doc ${PROJECT_SOURCE_DIR}/docs/compat.md)
+    # The quirk table: every entry has evidence and a test, ids are unique, docs/quirks.md is exactly what the table generates.
+    add_test(NAME quirks_check COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/check-quirks.py
+             --check-doc ${PROJECT_SOURCE_DIR}/docs/quirks.md)
     add_test(NAME compat_generator COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/compat-from-diag.py
              ${TESSERA_DIAG_SAMPLES})
 else()
@@ -71,6 +74,17 @@ if(WIN32)
 endif()
 tessera_apply_options(test_formats)
 add_test(NAME formats COMMAND test_formats)
+
+# The driver quirk table: invariants, matching, version ranges, TESSERA_QUIRKS switches (ADR 0020). White-box, no GPU.
+add_executable(test_quirks test_quirks.cpp $<TARGET_OBJECTS:tessera_core> ${TESSERA_PLATFORM_OBJECTS})
+target_include_directories(test_quirks PRIVATE ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/include)
+target_compile_definitions(test_quirks PRIVATE TESSERA_STATIC)
+target_link_libraries(test_quirks PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+if(WIN32)
+    target_link_libraries(test_quirks PRIVATE gdi32 user32)
+endif()
+tessera_apply_options(test_quirks)
+add_test(NAME quirks COMMAND test_quirks)
 
 # Seeded fuzzing of config structs, handles, struct sizes, proc names and version strings (see the file header).
 add_executable(test_fuzz test_fuzz.cpp $<TARGET_OBJECTS:tessera_core> ${TESSERA_PLATFORM_OBJECTS})

@@ -221,27 +221,32 @@ Exit (met, see above): unspecified ES on a 3.x driver returns 3.x; the second id
 This replaces the open "quirks database" item in 10.3. The rule stays: **no entry without a reproducible symptom
 and a regression test.** What changes is that the first entries already exist, scattered as one-off code.
 
-- [ ] **Driver identity, once per backend.** Capture `GL_VENDOR` / `GL_RENDERER` / `GL_VERSION`, the platform
+- [~] **Driver identity, once per backend** (chunk 12, ADR 0020). **WGL only**: read from the bootstrap context. GLX and EGL have no
+  bootstrap context (the GL strings exist only after the first context) and no entry needs them yet, so they are not built. Capture `GL_VENDOR` / `GL_RENDERER` / `GL_VERSION`, the platform
   driver version (Windows driver version string, Mesa version from `GL_VERSION`, EGL vendor) and the extension set
   at bootstrap (the WGL bootstrap context and the EGL/GLX display already exist), expose it read-only to the
   planning code.
-- [ ] **Data-driven quirk table.** Entries are `{ id, backend, vendor/renderer match, driver-version range, OS,
+- [x] **Data-driven quirk table** (`quirks.def`, ADR 0020, docs/quirks.md). Of the actions below only `ReuseParentFormat` exists: the others
+  wait for an entry that needs one. Applied quirks are logged at INFO and are a `TESSERA_ATTEMPT_QUIRK` step in the trace (probe report,
+  `tessera-diag`, Java `Attempt.Kind.QUIRK`); `TESSERA_QUIRKS=off|-id|+id`. Entries are `{ id, backend, vendor/renderer match, driver-version range, OS,
   action, evidence, test }`; actions are a closed set (drop an attribute, reorder or skip an attempt, force a
   fallback surface, tolerate an error code, cap a resource count, warn). Applied quirks are logged at INFO with
   their id, reported in `TesseraProbeReport` and `tessera-diag`, and can be switched off with
   `TESSERA_QUIRKS=off` (or per id) so a host can tell whether a quirk is the cause of a problem.
-- [ ] **Seed it with what this repo already knows** (each becomes an entry plus its existing test, then the
+- [~] **Seed it with what this repo already knows**: **one real seed** (`wgl-gdi-generic-share-same-format`). The roadmap's other four are not
+  vendor-conditioned in the code (generic, failure-detected or table-by-error-code) or have no second system (the Mesa D3D12 crash), so they
+  are not entries; ADR 0020 says why for each. The list that was meant, for reference: (each becomes an entry plus its existing test, then the
   ad-hoc code is removed): WGL `wglMakeCurrent(NULL, rc)` refused by NVIDIA (hidden-window fallback), NVIDIA
   answering an unsupported combination with `ERROR_INVALID_DATA`, GLVND returning a stub for any `gl*` name, one
   current context per thread across GLX and EGL on Mesa, Mesa D3D12 `glXDestroyContext` crash with many live
   contexts (10.1; mitigation = cap/serialise, only if reproduced on a second system).
-- [ ] **Evidence intake.** `tessera-diag --report` writes a self-contained, anonymised bundle (identity, extension
+- [x] **Evidence intake** (`tessera-diag --report`: the `--json` report plus the OpenGL extension list and the applied quirks; display names masked; tested on WGL, 403 extensions). `tessera-diag --report` writes a self-contained, anonymised bundle (identity, extension
   list, per-backend strict matrix, applied quirks, Tessera version) meant to be attached to an issue; a quirk PR
   must reference one. Nothing is sent anywhere.
-- [ ] **Expiry.** Each entry carries the driver version it was last seen on; `docs/compat.md` lists entries with no
+- [x] **Expiry** (`scripts/check-quirks.py`, ctest `quirks_check`: warns after two minor versions without re-verification, fails after four; the table in `docs/quirks.md` is generated and checked). Each entry carries the driver version it was last seen on; `docs/compat.md` lists entries with no
   re-verification in a release cycle so dead workarounds get removed rather than accumulate.
 
-Exit: the table ships with at least the seed entries, every entry fails its test when disabled, and no
+Exit: the table ships with the one seed there is, it fails its test when disabled (forced on NVIDIA here; on the hosted runner in CI), and no
 vendor-name `if` remains in backend code outside the table.
 
 ### 12.4 Platforms and hosts - DONE (chunk 9, ABI 0.14.0, ADRs 0014, 0015, 0017)
@@ -394,6 +399,8 @@ Needs: the owner for the decisions; the tooling needs nothing.
 ### Chunk 10 - Loss and sharing (12.6 and 12.7) - DONE except the real reset test (see the two sections above)
 
 ### Chunk 11 - Choosing the format and explaining a failure (12.1 and 12.8) - DONE (see the two sections above; ADR 0019)
+
+### Chunk 12 - Driver quirks (12.3) - DONE for what exists (one seed, WGL identity only; see the section above and ADR 0020)
 
 ### Chunk 7 - Software/headless fallback and ANGLE/Mesa - DONE on the recommendation of `docs/decisions-1.0.md` item 3 (system only for 1.0; the owner has not recorded the decision)
 Needs: the 10.5 decision "do we ship Mesa/ANGLE?" (**started on the owner's go-ahead; it assumes "no bundled binaries in the release", the reversible choice**), an ANGLE build to test against.

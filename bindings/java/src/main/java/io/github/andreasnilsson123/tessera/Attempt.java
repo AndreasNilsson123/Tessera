@@ -17,10 +17,12 @@ public final class Attempt {
         SURFACE,
         /** A backend declined or failed as a whole. */
         BACKEND,
+        /** A known driver behaviour was worked around: {@link Attempt#detail()} is the quirk's id (docs/quirks.md). */
+        QUIRK,
         UNKNOWN;
 
         static Kind of(int nativeValue) {
-            return nativeValue >= 1 && nativeValue <= 4 ? values()[nativeValue - 1] : UNKNOWN;
+            return nativeValue >= 1 && nativeValue <= 5 ? values()[nativeValue - 1] : UNKNOWN;
         }
     }
 

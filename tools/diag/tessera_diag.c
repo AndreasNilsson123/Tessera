@@ -11,12 +11,14 @@
  *   tessera-diag --quick         a short list of cases instead of the full matrix
  *   tessera-diag --bench-swap [S]  frame pacing: vsync on/off (and adaptive) in a real window, S seconds each
  *                                (default 2); Windows and X11 only. Add --json for machine-readable output.
- *   tessera-diag --explain SPEC  why a request fails here, and the smallest change to it that works (SPEC:
- *                                gl|gles, version=4.6, profile=core|compat, depth=24, stencil=8, alpha=8,
- *                                samples=4, srgb, float, double, stereo, debug, robust, reset, noerror,
- *                                pbuffer, accelerated, best-effort; comma-separated). Every trial is a real
- *                                tesseraProbe, so the suggestion comes from the library's own ranking and
- *                                version ladder, never a second implementation.
+ *   tessera-diag --report        a self-contained JSON bundle to attach to an issue or to a driver-quirk pull
+ * request: the normal --json report plus, per backend, the OpenGL extension list and the driver quirks that
+ *                                were applied (docs/quirks.md). Nothing is sent anywhere; display names are
+ * not included. tessera-diag --explain SPEC  why a request fails here, and the smallest change to it that
+ * works (SPEC: gl|gles, version=4.6, profile=core|compat, depth=24, stencil=8, alpha=8, samples=4, srgb,
+ * float, double, stereo, debug, robust, reset, noerror, pbuffer, accelerated, best-effort; comma-separated).
+ * Every trial is a real tesseraProbe, so the suggestion comes from the library's own ranking and version
+ * ladder, never a second implementation.
  *
  * Exit status: 0 if at least one backend could create a context, 1 if none could, 2 on a usage error.
  * Every case is a real create-inspect-destroy of a context in STRICT mode, so "refused" means the driver
@@ -58,6 +60,8 @@ static int g_json = 0;
 static int g_quick = 0;
 static double g_benchSeconds = 0;    /* > 0: --bench-swap */
 static const char* g_explain = NULL; /* --explain SPEC */
+static int g_report = 0;             /* --report: --json plus the extension list and the applied quirks */
+static void printReportExtras(void);
 
 /* ------------------------------------------------------------------ small output helpers */
 
@@ -400,6 +404,8 @@ static BackendSummary runBackend(const char* name, int* firstBackend) {
             printf(",\"accelerated\":");
             jstr(accelName(baseline.info.accelerated));
             printFormats(&base);
+            if (g_report)
+                printReportExtras();
             const SwapReport sw = probeSwapControl();
             if (sw.known)
                 printf(",\"swapControl\":{\"control\":%s,\"adaptive\":%s,\"readback\":%s}",
@@ -948,7 +954,7 @@ static void printTrace(void) {
     for (int32_t i = 0; i < n; ++i)
         steps[i] = tesseraDefaultAttempt();
     if (tesseraGetAttempts(steps, n, &n) == TESSERA_SUCCESS) {
-        static const char* const kKind[] = {"?", "format", "version", "surface", "backend"};
+        static const char* const kKind[] = {"?", "format", "version", "surface", "backend", "quirk"};
         for (int32_t i = 0; i < n; ++i) {
             const TesseraAttempt* a = &steps[i];
             char what[48] = "";
@@ -958,7 +964,7 @@ static void printTrace(void) {
                      a->configId != 0)
                 snprintf(what, sizeof what, " #%llu", (unsigned long long)a->configId);
             printf("    %2d. [%s] %s%s: %s%s%s\n", (int)i + 1, a->backend[0] ? a->backend : "-",
-                   a->kind <= 4 ? kKind[a->kind] : "?", what,
+                   a->kind <= 5 ? kKind[a->kind] : "?", what,
                    a->result == TESSERA_SUCCESS ? "ok" : tesseraResultString(a->result),
                    a->detail[0] ? " - " : "", a->detail);
         }
@@ -1082,9 +1088,104 @@ static int runExplain(const char* only) {
     return 1;
 }
 
+/* ------------------------------------------------------------------ --report (evidence for an issue or a
+ * quirk) */
+
+typedef const unsigned char* (*GlGetStringFn)(unsigned);
+typedef const unsigned char* (*GlGetStringiFn)(unsigned, unsigned);
+typedef void (*GlGetIntegervFn)(unsigned, int*);
+
+/* The OpenGL extension names of a default context of the backend in use, and the driver quirks that apply to
+ * it: a context that shares with a parent of another pixel format is created and the attempt trace of that
+ * create is read. Writes JSON members. */
+static void printReportExtras(void) {
+    TesseraContextConfig cfg = tesseraDefaultContextConfig();
+    cfg.api = TESSERA_API_OPENGL;
+    cfg.fallback = TESSERA_FALLBACK_BEST_EFFORT;
+    cfg.depthBits = 24;
+    cfg.stencilBits = 8;
+    TesseraContext parent = 0, child = 0;
+    if (tesseraCreateContext(&cfg, &parent) != TESSERA_SUCCESS)
+        return;
+    printf(",\n      \"glExtensions\":[");
+    if (tesseraMakeCurrent(parent) == TESSERA_SUCCESS) {
+        GlGetStringFn getString;
+        GlGetStringiFn getStringi;
+        GlGetIntegervFn getIntegerv;
+        void* p;
+        p = tesseraGetProcAddress("glGetString");
+        memcpy(&getString, &p, sizeof p);
+        p = tesseraGetProcAddress("glGetStringi");
+        memcpy(&getStringi, &p, sizeof p);
+        p = tesseraGetProcAddress("glGetIntegerv");
+        memcpy(&getIntegerv, &p, sizeof p);
+        int n = 0, printed = 0;
+        if (getIntegerv && getStringi) {
+            getIntegerv(0x821D /* GL_NUM_EXTENSIONS */, &n);
+            for (int i = 0; i < n; ++i) {
+                const unsigned char* e = getStringi(0x1F03, (unsigned)i);
+                if (e) {
+                    printf("%s", printed++ ? "," : "");
+                    jstr((const char*)e);
+                }
+            }
+        }
+        if (printed == 0 && getString) { /* a context without glGetStringi: the old, space-separated string */
+            const char* all = (const char*)getString(0x1F03);
+            while (all && *all) {
+                const char* end = strchr(all, ' ');
+                size_t len = end ? (size_t)(end - all) : strlen(all);
+                char word[160];
+                if (len > 0 && len < sizeof word) {
+                    memcpy(word, all, len);
+                    word[len] = '\0';
+                    printf("%s", printed++ ? "," : "");
+                    jstr(word);
+                }
+                all += len + (end ? 1 : 0);
+            }
+        }
+        tesseraMakeCurrent(TESSERA_NULL_HANDLE);
+    }
+    printf("]");
+
+    /* Which quirks apply: the ones the sharing path consults. */
+    TesseraContextConfig sharing = cfg;
+    sharing.stencilBits =
+        0; /* a request the parent's format serves, but that ranks a different format first */
+    sharing.shareWith = parent;
+    printf(",\n      \"quirks\":[");
+    (void)tesseraCreateContext(&sharing,
+                               &child); /* its attempt trace is what is read, whether or not it succeeded */
+    {
+        int32_t n = 0;
+        if (tesseraGetAttempts(NULL, 0, &n) == TESSERA_SUCCESS && n > 0) {
+            TesseraAttempt* steps = (TesseraAttempt*)calloc((size_t)n, sizeof *steps);
+            if (steps) {
+                for (int32_t i = 0; i < n; ++i)
+                    steps[i] = tesseraDefaultAttempt();
+                if (tesseraGetAttempts(steps, n, &n) == TESSERA_SUCCESS) {
+                    int printed = 0;
+                    for (int32_t i = 0; i < n; ++i) {
+                        if (steps[i].kind != TESSERA_ATTEMPT_QUIRK)
+                            continue;
+                        printf("%s", printed++ ? "," : "");
+                        jstr(steps[i].detail);
+                    }
+                }
+                free(steps);
+            }
+        }
+    }
+    printf("]");
+    if (child)
+        tesseraDestroyContext(child);
+    tesseraDestroyContext(parent);
+}
+
 static void usage(void) {
     fputs("usage: tessera-diag [--json] [--quick] [--backend wgl|glx|egl|cgl] [--bench-swap [SECONDS]] "
-          "[--explain SPEC] [--help]\n",
+          "[--explain SPEC] [--report] [--help]\n",
           stderr);
 }
 
@@ -1097,7 +1198,10 @@ int main(int argc, char** argv) {
             g_quick = 1;
         else if (!strcmp(argv[i], "--backend") && i + 1 < argc)
             only = argv[++i];
-        else if (!strcmp(argv[i], "--explain") && i + 1 < argc)
+        else if (!strcmp(argv[i], "--report")) {
+            g_report = 1;
+            g_json = 1;
+        } else if (!strcmp(argv[i], "--explain") && i + 1 < argc)
             g_explain = argv[++i];
         else if (!strcmp(argv[i], "--bench-swap")) {
             g_benchSeconds = 2.0;
@@ -1157,6 +1261,8 @@ int main(int argc, char** argv) {
             const char* v = i == 0 ? (savedBackend[0] ? savedBackend : NULL) : getenv(kEnv[i]);
             if (!v)
                 continue;
+            if (g_report && (!strcmp(kEnv[i], "DISPLAY") || !strcmp(kEnv[i], "WAYLAND_DISPLAY")))
+                v = "(set)"; /* a display name can name a machine */
             printf("%s", first ? "" : ",");
             jstr(kEnv[i]);
             putchar(':');

@@ -568,6 +568,8 @@ TESSERA_API TesseraResult TESSERA_CALL tesseraChooseWindowFormat(const TesseraCo
 #define TESSERA_ATTEMPT_VERSION 2 /**< one OpenGL / ES version rung of the ladder */
 #define TESSERA_ATTEMPT_SURFACE 3 /**< making a window or pbuffer surface for a format */
 #define TESSERA_ATTEMPT_BACKEND 4 /**< a backend declined or failed as a whole (its name is in `backend`) */
+#define TESSERA_ATTEMPT_QUIRK                                                                                \
+    5 /**< a known driver behaviour was worked around (`detail` is the quirk's id; docs/quirks.md) */
 #define TESSERA_MAX_ATTEMPTS 64
 
 typedef struct TesseraAttempt {
