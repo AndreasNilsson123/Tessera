@@ -1130,6 +1130,77 @@ static void testAdapterIds() {
 static void testSharingExplained() {
     interop::sharingExplained(wglHooks());
 }
+static void testFormatsExplained() {
+    interop::formatsExplained(wglHooks());
+}
+
+// The other direction (ABI 0.16.0): the host builds its window from the pixel format Tessera names (an
+// unrelated library: plain Win32 calls), and Tessera attaches to it strictly, without the permission to touch
+// the format.
+static void testWindowFormatHandoff() {
+    TesseraContextConfig cfg = baseConfig();
+    cfg.depthBits = 24;
+    cfg.stencilBits = 8;
+    cfg.fallback = TESSERA_FALLBACK_STRICT;
+    TesseraWindowFormat w = tesseraDefaultWindowFormat();
+    EXPECT(tesseraChooseWindowFormat(&cfg, TESSERA_WINDOW_WIN32, &w), TESSERA_SUCCESS);
+    CHECK(w.kind == TESSERA_WINDOW_WIN32 && w.nativeId != 0 && w.relaxed == 0 &&
+          std::strcmp(w.backend, "wgl") == 0);
+    std::printf("  window format: pixel format %llu\n", static_cast<unsigned long long>(w.nativeId));
+    EXPECT(tesseraChooseWindowFormat(&cfg, TESSERA_WINDOW_X11, &w), TESSERA_ERROR_UNSUPPORTED);
+    EXPECT(tesseraChooseWindowFormat(&cfg, TESSERA_WINDOW_WIN32, &w), TESSERA_SUCCESS);
+
+    HWND win = rawWindow(false, false);
+    CHECK(win != nullptr);
+    HDC dc = GetDC(win);
+    PIXELFORMATDESCRIPTOR pfd = {};
+    pfd.nSize = sizeof pfd;
+    pfd.nVersion = 1;
+    DescribePixelFormat(dc, static_cast<int>(w.nativeId), sizeof pfd,
+                        &pfd); // may be ARB-only: a stub is fine
+    CHECK(SetPixelFormat(dc, static_cast<int>(w.nativeId), &pfd) != FALSE);
+    ReleaseDC(win, dc);
+
+    TesseraContext ctx = 0;
+    EXPECT(tesseraCreateContextForWindow(&cfg, id(win), 0, &ctx), TESSERA_SUCCESS);
+    if (ctx) {
+        TesseraContextInfo info = tesseraDefaultContextInfo();
+        EXPECT(tesseraGetContextInfo(ctx, &info), TESSERA_SUCCESS);
+        CHECK(info.surface == TESSERA_SURFACE_WINDOW);
+        CHECK(info.configId == w.configId && info.relaxed == 0);
+        CHECK(info.depthBits >= 24 && info.stencilBits >= 8);
+        EXPECT(tesseraMakeCurrent(ctx), TESSERA_SUCCESS);
+        EXPECT(tesseraSwapBuffers(ctx), TESSERA_SUCCESS);
+        EXPECT(tesseraMakeCurrent(TESSERA_NULL_HANDLE), TESSERA_SUCCESS);
+        EXPECT(tesseraDestroyContext(ctx), TESSERA_SUCCESS);
+    }
+    CHECK(windowPixelFormat(win) == static_cast<int>(w.nativeId)); // never changed
+    DestroyWindow(win);
+
+    // A window whose pixel format is too weak for the request is refused when strict, never altered.
+    TesseraContextConfig deep = cfg;
+    deep.depthBits = 24;
+    deep.stencilBits = 8;
+    deep.alphaBits = 8;
+    HWND weak = rawWindow(true, true);
+    const int weakFormat = windowPixelFormat(weak);
+    TesseraContext none = 0;
+    const TesseraResult r = tesseraCreateContextForWindow(&deep, id(weak), 0, &none);
+    CHECK(r == TESSERA_SUCCESS || r == TESSERA_ERROR_NO_MATCHING_CONFIG);
+    if (none)
+        EXPECT(tesseraDestroyContext(none), TESSERA_SUCCESS);
+    CHECK(windowPixelFormat(weak) == weakFormat);
+    DestroyWindow(weak);
+
+    // The second format of the ranking is a different one.
+    TesseraContextConfig second = cfg;
+    second.configIndex = 2;
+    TesseraWindowFormat w2 = tesseraDefaultWindowFormat();
+    const TesseraResult r2 = tesseraChooseWindowFormat(&second, TESSERA_WINDOW_WIN32, &w2);
+    CHECK(r2 == TESSERA_SUCCESS || r2 == TESSERA_ERROR_NO_MATCHING_CONFIG);
+    if (r2 == TESSERA_SUCCESS)
+        CHECK(w2.nativeId != w.nativeId);
+}
 static void testContextPriority() {
     TesseraContextConfig cfg = baseConfig();
     cfg.priority = TESSERA_PRIORITY_HIGH;
@@ -1194,6 +1265,8 @@ int main() {
         {"swap control and frame pacing", testSwapControlAndPacing},
         {"adapter ids", testAdapterIds},
         {"sharing explained", testSharingExplained},
+        {"formats explained", testFormatsExplained},
+        {"window format handoff", testWindowFormatHandoff},
         {"context priority", testContextPriority},
         {"GPU selection", testAdapterSelection},
         {"terminate / re-init", testTerminateAndReinit},

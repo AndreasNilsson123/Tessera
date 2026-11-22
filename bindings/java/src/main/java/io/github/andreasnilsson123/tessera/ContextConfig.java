@@ -134,6 +134,11 @@ public final class ContextConfig {
          * listener fires without the application polling. No effect without reset notification.
          */
         public static final int NO_RESET_POLL = 0x800;
+        /**
+         * Fail with {@link Result#NO_MATCHING_CONFIG} rather than return a context that runs on the CPU (GDI's GL 1.1, llvmpipe,
+         * WARP); {@link ContextInfo#acceleration()} says which you got otherwise (ABI 0.16.0).
+         */
+        public static final int REQUIRE_ACCELERATED = 0x1000;
 
         private Flags() {
         }
@@ -158,6 +163,8 @@ public final class ContextConfig {
     private final long adapterLuid;
     private final String adapter;
     private final Priority priority;
+    private final int configIndex;
+    private final int[] relaxFirst;
 
     private ContextConfig(Builder b) {
         api = b.api;
@@ -179,6 +186,8 @@ public final class ContextConfig {
         adapterLuid = b.adapterLuid;
         adapter = b.adapter;
         priority = b.priority;
+        configIndex = b.configIndex;
+        relaxFirst = b.relaxFirst.clone();
     }
 
     public static Builder builder() {
@@ -234,6 +243,16 @@ public final class ContextConfig {
         return adapterLuid;
     }
 
+    /** The format asked for by position in {@link Tessera#enumerateConfigs(ContextConfig)}, or 0 for "the best". */
+    public int configIndex() {
+        return configIndex;
+    }
+
+    /** What may be given up first ({@link Relaxed} categories, most expendable first), or an empty array for the default order. */
+    public int[] relaxFirst() {
+        return relaxFirst.clone();
+    }
+
     /** The adapter id asked for ({@link Tessera#enumerateAdapters()}), or "" for no request. */
     public String adapter() {
         return adapter;
@@ -245,7 +264,7 @@ public final class ContextConfig {
      * (four to an int, least significant byte first).
      */
     int[] toNative() {
-        final int[] v = new int[30];
+        final int[] v = new int[35];
         final int[] head = {api.nativeValue, versionMajor, versionMinor, profile.nativeValue, flags, surface.nativeValue,
                 fallback.nativeValue, red, green, blue, alpha, depth, stencil, samples, gpuPreference.nativeValue,
                 (int) adapterLuid, (int) (adapterLuid >>> 32), priority.nativeValue};
@@ -253,6 +272,8 @@ public final class ContextConfig {
         for (int i = 0; i < adapter.length(); i++) {
             v[18 + i / 4] |= (adapter.charAt(i) & 0xFF) << (8 * (i % 4));
         }
+        v[30] = configIndex;
+        System.arraycopy(relaxFirst, 0, v, 31, relaxFirst.length);
         return v;
     }
 
@@ -275,6 +296,8 @@ public final class ContextConfig {
         private long adapterLuid;
         private String adapter = "";
         private Priority priority = Priority.DEFAULT;
+        private int configIndex;
+        private int[] relaxFirst = new int[0];
         private int red;
         private int green;
         private int blue;
@@ -350,6 +373,39 @@ public final class ContextConfig {
                 }
             }
             this.adapter = id;
+            return this;
+        }
+
+        /**
+         * Use the format at this position of {@link Tessera#enumerateConfigs(ContextConfig)} for the same request (1 = the best)
+         * instead of ranking and taking the first that works; 0 = no request. A position that does not exist, or a format the
+         * driver then refuses, fails with {@link Result#NO_MATCHING_CONFIG}, never with another format (ABI 0.16.0).
+         */
+        public Builder configIndex(int index) {
+            if (index < 0) {
+                throw new IllegalArgumentException("configIndex is not negative");
+            }
+            this.configIndex = index;
+            return this;
+        }
+
+        /**
+         * What a best-effort request may give up first, most expendable first: up to four of {@link Relaxed#SAMPLES}, {@link Relaxed#SRGB},
+         * {@link Relaxed#DEPTH}, {@link Relaxed#STENCIL}, {@link Relaxed#ALPHA}, {@link Relaxed#COLOR}. What is not listed follows in the
+         * default order (samples, sRGB, depth, stencil); alpha and colour are given up only when listed. A strict request gives
+         * nothing up (ABI 0.16.0).
+         */
+        public Builder relaxFirst(int... categories) {
+            Objects.requireNonNull(categories, "categories");
+            if (categories.length > 4) {
+                throw new IllegalArgumentException("at most four categories");
+            }
+            for (int c : categories) {
+                if (c <= 0 || c > Relaxed.COLOR || Integer.bitCount(c) != 1) {
+                    throw new IllegalArgumentException("not a format category: " + c);
+                }
+            }
+            this.relaxFirst = categories.clone();
             return this;
         }
 

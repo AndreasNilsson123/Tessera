@@ -15,7 +15,7 @@ constexpr uint32_t kKnownFlags =
     TESSERA_FLAG_DEBUG | TESSERA_FLAG_FORWARD_COMPATIBLE | TESSERA_FLAG_ROBUST_ACCESS |
     TESSERA_FLAG_RESET_NOTIFICATION | TESSERA_FLAG_NO_ERROR | TESSERA_FLAG_SRGB | TESSERA_FLAG_FLOAT_COLOR |
     TESSERA_FLAG_DOUBLE_BUFFER | TESSERA_FLAG_STEREO | TESSERA_FLAG_RELEASE_FLUSH |
-    TESSERA_FLAG_EXACT_VERSION | TESSERA_FLAG_NO_RESET_POLL;
+    TESSERA_FLAG_EXACT_VERSION | TESSERA_FLAG_NO_RESET_POLL | TESSERA_FLAG_REQUIRE_ACCELERATED;
 
 // Minimum acceptable structSize: everything up to and including `fallback`.
 constexpr std::size_t kMinSize = offsetof(TesseraContextConfig, fallback) + sizeof(TesseraEnum);
@@ -84,6 +84,11 @@ TesseraResult normalizeConfig(const TesseraContextConfig* in, TesseraContextConf
         return bad("adapterLuid and gpuPreference cannot be combined");
     if (out.priority > TESSERA_PRIORITY_HIGH)
         return bad("unknown priority");
+
+    // relaxFirst: zero, or one of the format categories (samples, sRGB, depth, stencil, alpha, colour).
+    for (uint32_t v : out.relaxFirst)
+        if (v != 0 && (v > TESSERA_RELAXED_COLOR || (v & (v - 1)) != 0))
+            return bad("relaxFirst takes TESSERA_RELAXED_SAMPLES, _SRGB, _DEPTH, _STENCIL, _ALPHA or _COLOR");
 
     // The adapter id: NUL-terminated printable ASCII (the forms are in tessera.h), not combinable with the
     // numeric requests.

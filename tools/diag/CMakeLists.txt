@@ -20,4 +20,11 @@ if(TESSERA_BUILD_TESTS)
     set_tests_properties(diag_json PROPERTIES PASS_REGULAR_EXPRESSION "\"backends\":")
     add_test(NAME diag_usage COMMAND tessera-diag --bogus)
     set_tests_properties(diag_usage PROPERTIES PASS_REGULAR_EXPRESSION "usage:")
+    # --explain: an impossible request (64 samples, strict) is explained and the smallest change found by real probes; a request
+    # that cannot be read is a usage error. The first needs a real driver.
+    add_test(NAME diag_explain COMMAND tessera-diag --explain "gl,samples=64")
+    set_tests_properties(diag_explain PROPERTIES LABELS "gpu" TIMEOUT 120
+        PASS_REGULAR_EXPRESSION "does not work here.*samples.*smallest change that works")
+    add_test(NAME diag_explain_usage COMMAND tessera-diag --explain "gl,bogus")
+    set_tests_properties(diag_explain_usage PROPERTIES PASS_REGULAR_EXPRESSION "cannot read the --explain request")
 endif()

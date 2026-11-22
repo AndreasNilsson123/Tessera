@@ -11,6 +11,8 @@
 
 #include <tessera/tessera.h>
 
+#include "core/trace.hpp"
+
 namespace tessera {
 
 /*
@@ -163,7 +165,9 @@ bool negotiateVersion(const std::string& key, const std::vector<GlVersion>& ladd
                       GlVersion* chosen = nullptr) {
     VersionMemory& memory = VersionMemory::instance();
     for (const GlVersion& v : memory.order(key, ladder)) {
-        if (tryRung(v)) {
+        const bool ok = tryRung(v);
+        traceVersion(ok ? TESSERA_SUCCESS : TESSERA_ERROR_NO_MATCHING_CONFIG, v.first, v.second, "");
+        if (ok) {
             if (ladder.size() > 1)
                 memory.remember(key, v);
             if (chosen)

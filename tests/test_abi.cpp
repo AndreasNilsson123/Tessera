@@ -36,7 +36,23 @@ static_assert(sizeof(TesseraAdapterInfo) == 248 && offsetof(TesseraAdapterInfo, 
                   offsetof(TesseraAdapterInfo, backend) == 24 && offsetof(TesseraAdapterInfo, id) == 40 &&
                   offsetof(TesseraAdapterInfo, name) == 88,
               "TesseraAdapterInfo layout (the Java FFM binding hard-codes it)");
-static_assert(sizeof(TesseraProbeReport) == 832, "TesseraProbeReport layout");
+static_assert(sizeof(TesseraAttempt) == 224 && offsetof(TesseraAttempt, configId) == 24 &&
+                  offsetof(TesseraAttempt, backend) == 32 && offsetof(TesseraAttempt, detail) == 48,
+              "TesseraAttempt layout (the Java FFM binding hard-codes it)");
+static_assert(sizeof(TesseraProbeReport) == 832 + 8 + 16 * 224 &&
+                  offsetof(TesseraProbeReport, attemptCount) == 832 &&
+                  offsetof(TesseraProbeReport, attempts) == 840,
+              "TesseraProbeReport layout (0.16.0 appended the attempts)");
+static_assert(offsetof(TesseraContextInfo, configId) == 496 && offsetof(TesseraContextInfo, relaxed) == 500 &&
+                  offsetof(TesseraContextInfo, accelerated) == 502,
+              "the 0.16.0 info fields took the reserved space (the Java FFM binding hard-codes the offsets)");
+static_assert(sizeof(TesseraConfigInfo) == 112 && offsetof(TesseraConfigInfo, nativeId) == 8 &&
+                  offsetof(TesseraConfigInfo, flags) == 44 && offsetof(TesseraConfigInfo, backend) == 64,
+              "TesseraConfigInfo layout (the Java FFM binding hard-codes it)");
+static_assert(sizeof(TesseraWindowFormat) == 80 && offsetof(TesseraWindowFormat, nativeId) == 8 &&
+                  offsetof(TesseraWindowFormat, configId) == 24 &&
+                  offsetof(TesseraWindowFormat, backend) == 32,
+              "TesseraWindowFormat layout (the Java FFM binding hard-codes it)");
 static_assert(offsetof(TesseraContextConfig, adapterLuid) == 72 &&
                   offsetof(TesseraContextConfig, gpuPreference) == 80,
               "TesseraContextConfig GPU fields (the Java FFM binding hard-codes the offsets)");
@@ -45,7 +61,9 @@ static_assert(sizeof(TesseraNativeHandles) == 88,
 static_assert(offsetof(TesseraProbeReport, info) == 8 && offsetof(TesseraProbeReport, backend) == 512 &&
                   offsetof(TesseraProbeReport, message) == 544,
               "TesseraProbeReport offsets (the Java FFM binding hard-codes them)");
-static_assert(sizeof(TesseraContextConfig) == 4 * 15 + 4 /*pad*/ + 8 + 64, "TesseraContextConfig layout");
+static_assert(sizeof(TesseraContextConfig) == 176 && offsetof(TesseraContextConfig, configIndex) == 136 &&
+                  offsetof(TesseraContextConfig, relaxFirst) == 144,
+              "TesseraContextConfig layout (0.16.0 appended configIndex and relaxFirst)");
 
 int main() {
     int32_t major = -1, minor = -1, patch = -1;

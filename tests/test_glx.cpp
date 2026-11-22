@@ -43,6 +43,7 @@ static int g_failures = 0;
 #include "foreign_other_api.hpp"
 #include "interop_common.hpp"
 #include "robustness_common.hpp"
+#include "window_format_x11.hpp"
 
 using GlGetString = const unsigned char* (*)(unsigned);
 using GlGenTextures = void (*)(int, unsigned*);
@@ -751,6 +752,16 @@ static void testAdapterIds() {
 static void testSharingExplained() {
     interop::sharingExplained(glxHooks());
 }
+static void testFormatsExplained() {
+    interop::formatsExplained(glxHooks());
+}
+static void testWindowFormatHandoff() {
+    TesseraContextConfig cfg = baseConfig();
+    cfg.depthBits = 24;
+    cfg.stencilBits = 8;
+    if (x11handoff::run(cfg, "glx") == 77)
+        std::printf("  (no X server or libX11, skipped)\n");
+}
 static void testProbe() {
     ForeignContext foreign; // a context from "another library" must survive every probe
     robust::Hooks h = glxHooks();
@@ -1110,6 +1121,8 @@ int main(int argc, char** argv) {
         {"GPU requests are refused", testAdapterRequests},
         {"adapter ids", testAdapterIds},
         {"sharing explained", testSharingExplained},
+        {"formats explained", testFormatsExplained},
+        {"window format handoff", testWindowFormatHandoff},
         {"native handles", testNativeHandles},
         {"window attach", testWindowAttach},
         {"swap control", testSwapControl},

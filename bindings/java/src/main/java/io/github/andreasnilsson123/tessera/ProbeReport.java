@@ -11,12 +11,19 @@ public final class ProbeReport {
     private final ContextInfo info;
     private final String backend;
     private final String message;
+    private final java.util.List<Attempt> attempts;
 
-    ProbeReport(Result result, ContextInfo info, String backend, String message) {
+    ProbeReport(Result result, ContextInfo info, String backend, String message, java.util.List<Attempt> attempts) {
         this.result = result;
         this.info = info;
         this.backend = backend;
         this.message = message;
+        this.attempts = attempts;
+    }
+
+    /** What the probe tried, in order (ABI 0.16.0): the formats, the version rungs, the surfaces. The answer to "why". */
+    public java.util.List<Attempt> attempts() {
+        return attempts;
     }
 
     /** What {@link Context#create} would fail with, or {@link Result#SUCCESS}. */

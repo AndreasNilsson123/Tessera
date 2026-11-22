@@ -25,18 +25,26 @@ final class FfmNativeApi implements NativeApi {
 
     private static final ValueLayout.OfInt INT = ValueLayout.JAVA_INT;
     private static final ValueLayout.OfLong LONG = ValueLayout.JAVA_LONG;
+    private static final ValueLayout.OfShort SHORT = ValueLayout.JAVA_SHORT;
 
     // TesseraContextConfig (136 bytes)
-    private static final long CONFIG_SIZE = 136;
+    private static final long CONFIG_SIZE = 176;
     private static final long CFG_STRUCT_SIZE = 0, CFG_API = 4, CFG_MAJOR = 8, CFG_MINOR = 12, CFG_PROFILE = 16, CFG_FLAGS = 20,
             CFG_SURFACE = 24, CFG_FALLBACK = 28, CFG_RED = 32, CFG_GREEN = 36, CFG_BLUE = 40, CFG_ALPHA = 44, CFG_DEPTH = 48,
-            CFG_STENCIL = 52, CFG_SAMPLES = 56, CFG_SHARE_WITH = 64, CFG_ADAPTER_LUID = 72, CFG_GPU_PREFERENCE = 80, CFG_PRIORITY = 84, CFG_ADAPTER = 88;
+            CFG_STENCIL = 52, CFG_SAMPLES = 56, CFG_SHARE_WITH = 64, CFG_ADAPTER_LUID = 72, CFG_GPU_PREFERENCE = 80, CFG_PRIORITY = 84, CFG_ADAPTER = 88,
+            CFG_CONFIG_INDEX = 136, CFG_RELAX_FIRST = 144;
     // TesseraContextInfo (504 bytes)
     private static final long INFO_SIZE = 504;
     private static final long INFO_STRUCT_SIZE = 0, INFO_API = 4, INFO_MAJOR = 8, INFO_MINOR = 12, INFO_PROFILE = 16, INFO_FLAGS = 20,
             INFO_SURFACE = 24, INFO_SAMPLES = 28, INFO_RED = 32, INFO_GREEN = 36, INFO_BLUE = 40, INFO_ALPHA = 44, INFO_DEPTH = 48,
             INFO_STENCIL = 52, INFO_VENDOR = 56, INFO_RENDERER = 184, INFO_VERSION = 312, INFO_PRIORITY = 440,
-            INFO_ADAPTER_CLASS = 444, INFO_ADAPTER = 448;
+            INFO_ADAPTER_CLASS = 444, INFO_ADAPTER = 448, INFO_CONFIG_ID = 496, INFO_RELAXED = 500, INFO_ACCELERATED = 502;
+
+    private static final long CI_SIZE = 112, CI_INDEX = 4, CI_NATIVE_ID = 8, CI_RED = 16, CI_GREEN = 20, CI_BLUE = 24, CI_ALPHA = 28,
+            CI_DEPTH = 32, CI_STENCIL = 36, CI_SAMPLES = 40, CI_FLAGS = 44, CI_CAVEATS = 48, CI_ACCEL = 52, CI_RELAXED = 56, CI_BACKEND = 64;
+    private static final long WF_SIZE = 80, WF_NATIVE_ID = 8, WF_DEPTH = 16, WF_RELAXED = 20, WF_CONFIG_ID = 24, WF_BACKEND = 32;
+    private static final long AT_SIZE = 224, AT_KIND = 4, AT_RESULT = 8, AT_RELAXED = 12, AT_MAJOR = 16, AT_MINOR = 20, AT_CONFIG_ID = 24,
+            AT_BACKEND = 32, AT_DETAIL = 48;
     // TesseraShareGroupInfo (56 bytes)
     private static final long SG_SIZE = 56, SG_ID = 8, SG_MEMBERS = 16, SG_ALIVE = 20;
     // TesseraAdapterInfo (248 bytes)
@@ -56,7 +64,7 @@ final class FfmNativeApi implements NativeApi {
     private static volatile LostSink lostSink;
 
     private final MethodHandle hInit, hTerminate, hAbi, hVersion, hCreate, hDestroy, hInfo, hMakeCurrent, hCurrent, hProc, hSwap,
-            hSwapInterval, hReset, hRecreate, hLastError, hResultString, hSetLog, hNativeHandles, hPrewarm, hPooled, hCreateForWindow, hProbe, hPoolTopUp, hPooledCountFor, hPoolClear, hIsLost, hSetLost, hSwapControl, hCreateForNativeWindow, hResizeWindow, hAdapters, hRecreatePolicy, hLossCause, hCanShare, hShareGroup;
+            hSwapInterval, hReset, hRecreate, hLastError, hResultString, hSetLog, hNativeHandles, hPrewarm, hPooled, hCreateForWindow, hProbe, hPoolTopUp, hPooledCountFor, hPoolClear, hIsLost, hSetLost, hSwapControl, hCreateForNativeWindow, hResizeWindow, hAdapters, hRecreatePolicy, hLossCause, hCanShare, hShareGroup, hEnumConfigs, hWindowFormat, hAttempts;
     private final MemorySegment logStub, lostStub;
 
     public FfmNativeApi(Path library) {
@@ -95,6 +103,9 @@ final class FfmNativeApi implements NativeApi {
         hLossCause = down(linker, lookup, "tesseraGetLossCause", FunctionDescriptor.of(INT, LONG, ValueLayout.ADDRESS));
         hCanShare = down(linker, lookup, "tesseraCanShare", FunctionDescriptor.of(INT, ValueLayout.ADDRESS, LONG, ValueLayout.ADDRESS));
         hShareGroup = down(linker, lookup, "tesseraGetShareGroup", FunctionDescriptor.of(INT, LONG, ValueLayout.ADDRESS));
+        hEnumConfigs = down(linker, lookup, "tesseraEnumerateConfigs", FunctionDescriptor.of(INT, ValueLayout.ADDRESS, ValueLayout.ADDRESS, INT, ValueLayout.ADDRESS));
+        hWindowFormat = down(linker, lookup, "tesseraChooseWindowFormat", FunctionDescriptor.of(INT, ValueLayout.ADDRESS, INT, ValueLayout.ADDRESS));
+        hAttempts = down(linker, lookup, "tesseraGetAttempts", FunctionDescriptor.of(INT, ValueLayout.ADDRESS, INT, ValueLayout.ADDRESS));
         hAdapters = down(linker, lookup, "tesseraEnumerateAdapters", FunctionDescriptor.of(INT, ValueLayout.ADDRESS, INT, ValueLayout.ADDRESS));
         hSwapControl = down(linker, lookup, "tesseraGetSwapControl", FunctionDescriptor.of(INT, LONG, ValueLayout.ADDRESS));
         hIsLost = down(linker, lookup, "tesseraIsContextLost", FunctionDescriptor.of(INT, LONG, ValueLayout.ADDRESS, ValueLayout.ADDRESS));
@@ -230,6 +241,12 @@ final class FfmNativeApi implements NativeApi {
                 c.set(INT, CFG_ADAPTER + 4L * i, cfg[18 + i]);
             }
         }
+        if (cfg.length >= 35) { // configIndex, then the four relaxFirst entries
+            c.set(INT, CFG_CONFIG_INDEX, cfg[30]);
+            for (int i = 0; i < 4; i++) {
+                c.set(INT, CFG_RELAX_FIRST + 4L * i, cfg[31 + i]);
+            }
+        }
         return c;
     }
 
@@ -249,6 +266,9 @@ final class FfmNativeApi implements NativeApi {
         ints[12] = info.get(INT, base + INFO_STENCIL);
         ints[13] = info.get(INT, base + INFO_PRIORITY);
         ints[14] = info.get(INT, base + INFO_ADAPTER_CLASS);
+        ints[15] = info.get(SHORT, base + INFO_RELAXED) & 0xFFFF;
+        ints[16] = info.get(ValueLayout.JAVA_BYTE, base + INFO_ACCELERATED) & 0xFF;
+        ints[17] = info.get(INT, base + INFO_CONFIG_ID);
         strings[0] = ascii(info.getString(base + INFO_VENDOR));
         strings[1] = ascii(info.getString(base + INFO_RENDERER));
         strings[2] = ascii(info.getString(base + INFO_VERSION));
@@ -435,6 +455,9 @@ final class FfmNativeApi implements NativeApi {
             ints[12] = info.get(INT, INFO_STENCIL);
             ints[13] = info.get(INT, INFO_PRIORITY);
             ints[14] = info.get(INT, INFO_ADAPTER_CLASS);
+            ints[15] = info.get(SHORT, INFO_RELAXED) & 0xFFFF;
+            ints[16] = info.get(ValueLayout.JAVA_BYTE, INFO_ACCELERATED) & 0xFF;
+            ints[17] = info.get(INT, INFO_CONFIG_ID);
             strings[0] = ascii(info.getString(INFO_VENDOR));
             strings[1] = ascii(info.getString(INFO_RENDERER));
             strings[2] = ascii(info.getString(INFO_VERSION));
@@ -571,6 +594,110 @@ final class FfmNativeApi implements NativeApi {
                 counts2[1] = g.get(INT, SG_ALIVE);
             }
             return r;
+        } catch (Throwable t) {
+            throw failed(t);
+        }
+    }
+
+    @Override
+    public int enumerateConfigs(int[] cfg, int capacity, int[] ints, long[] ids, String[] backend1, int[] count1) {
+        if (cfg == null || cfg.length < 35 || count1 == null || count1.length < 1 || backend1 == null || backend1.length < 1 || capacity < 0
+                || (capacity > 0 && (ints == null || ids == null || ints.length < capacity * 12 || ids.length < capacity))) {
+            return -2; // INVALID_ARGUMENT
+        }
+        try (Arena arena = Arena.ofConfined()) {
+            final MemorySegment total = arena.allocate(4, 4);
+            final MemorySegment list = arena.allocate(CI_SIZE * Math.max(capacity, 1), 8);
+            for (int i = 0; i < capacity; i++) {
+                list.set(INT, CI_SIZE * i, (int) CI_SIZE);
+            }
+            final MemorySegment listArg = capacity > 0 ? list : MemorySegment.NULL;
+            final int r = (int) hEnumConfigs.invokeExact(config(arena, cfg, 0L), listArg, capacity, total);
+            if (r != 0) {
+                return r;
+            }
+            count1[0] = total.get(INT, 0);
+            final int n = Math.min(capacity, count1[0]);
+            for (int i = 0; i < n; i++) {
+                final long b = CI_SIZE * i;
+                final int at = i * 12;
+                ints[at] = list.get(INT, b + CI_INDEX);
+                ints[at + 1] = list.get(INT, b + CI_RED);
+                ints[at + 2] = list.get(INT, b + CI_GREEN);
+                ints[at + 3] = list.get(INT, b + CI_BLUE);
+                ints[at + 4] = list.get(INT, b + CI_ALPHA);
+                ints[at + 5] = list.get(INT, b + CI_DEPTH);
+                ints[at + 6] = list.get(INT, b + CI_STENCIL);
+                ints[at + 7] = list.get(INT, b + CI_SAMPLES);
+                ints[at + 8] = list.get(INT, b + CI_FLAGS);
+                ints[at + 9] = list.get(INT, b + CI_CAVEATS);
+                ints[at + 10] = list.get(INT, b + CI_ACCEL);
+                ints[at + 11] = list.get(INT, b + CI_RELAXED);
+                ids[i] = list.get(LONG, b + CI_NATIVE_ID);
+            }
+            backend1[0] = n > 0 ? ascii(list.getString(CI_BACKEND)) : "";
+            return 0;
+        } catch (Throwable t) {
+            throw failed(t);
+        }
+    }
+
+    @Override
+    public int chooseWindowFormat(int[] cfg, int kind, int[] ints2, long[] ids2, String[] backend1) {
+        if (cfg == null || cfg.length < 35 || ints2 == null || ints2.length < 2 || ids2 == null || ids2.length < 2 || backend1 == null
+                || backend1.length < 1) {
+            return -2;
+        }
+        try (Arena arena = Arena.ofConfined()) {
+            final MemorySegment w = arena.allocate(WF_SIZE, 8);
+            w.set(INT, 0, (int) WF_SIZE);
+            final int r = (int) hWindowFormat.invokeExact(config(arena, cfg, 0L), kind, w);
+            if (r != 0) {
+                return r;
+            }
+            ints2[0] = w.get(INT, WF_DEPTH);
+            ints2[1] = w.get(INT, WF_RELAXED);
+            ids2[0] = w.get(LONG, WF_NATIVE_ID);
+            ids2[1] = w.get(LONG, WF_CONFIG_ID);
+            backend1[0] = ascii(w.getString(WF_BACKEND));
+            return 0;
+        } catch (Throwable t) {
+            throw failed(t);
+        }
+    }
+
+    @Override
+    public int attempts(int capacity, int[] ints, long[] ids, String[] texts, int[] count1) {
+        if (count1 == null || count1.length < 1 || capacity < 0
+                || (capacity > 0 && (ints == null || ids == null || texts == null || ints.length < capacity * 5 || ids.length < capacity
+                        || texts.length < capacity * 2))) {
+            return -2;
+        }
+        try (Arena arena = Arena.ofConfined()) {
+            final MemorySegment total = arena.allocate(4, 4);
+            final MemorySegment list = arena.allocate(AT_SIZE * Math.max(capacity, 1), 8);
+            for (int i = 0; i < capacity; i++) {
+                list.set(INT, AT_SIZE * i, (int) AT_SIZE);
+            }
+            final MemorySegment listArg = capacity > 0 ? list : MemorySegment.NULL;
+            final int r = (int) hAttempts.invokeExact(listArg, capacity, total);
+            if (r != 0) {
+                return r;
+            }
+            count1[0] = total.get(INT, 0);
+            final int n = Math.min(capacity, count1[0]);
+            for (int i = 0; i < n; i++) {
+                final long b = AT_SIZE * i;
+                ints[i * 5] = list.get(INT, b + AT_KIND);
+                ints[i * 5 + 1] = list.get(INT, b + AT_RESULT);
+                ints[i * 5 + 2] = list.get(INT, b + AT_RELAXED);
+                ints[i * 5 + 3] = list.get(INT, b + AT_MAJOR);
+                ints[i * 5 + 4] = list.get(INT, b + AT_MINOR);
+                ids[i] = list.get(LONG, b + AT_CONFIG_ID);
+                texts[i * 2] = ascii(list.getString(b + AT_BACKEND));
+                texts[i * 2 + 1] = ascii(list.getString(b + AT_DETAIL));
+            }
+            return 0;
         } catch (Throwable t) {
             throw failed(t);
         }

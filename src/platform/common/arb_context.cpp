@@ -184,17 +184,40 @@ TesseraResult gateFormatFeatures(const TesseraContextConfig& c, const char* pref
     return TESSERA_SUCCESS;
 }
 
-std::vector<FormatAttempt> formatAttempts(int samples, bool srgb, bool strict) {
-    std::vector<FormatAttempt> attempts;
-    for (int s = samples;; s = s > 1 ? s / 2 : 0) {
-        attempts.push_back({s, srgb, false});
-        if (!strict) {
-            if (srgb)
-                attempts.push_back({s, false, false});
-            attempts.push_back({s, false, true});
-        }
-        if (strict || s == 0)
+std::vector<FormatAttempt> formatAttempts(int samples, bool srgb, bool strict,
+                                          const std::vector<uint32_t>& giveUp) {
+    FormatAttempt state{samples, srgb, false};
+    std::vector<FormatAttempt> attempts{state};
+    if (strict)
+        return attempts;
+    std::vector<uint32_t> order = giveUp;
+    for (uint32_t d : {TESSERA_RELAXED_SAMPLES, TESSERA_RELAXED_SRGB, TESSERA_RELAXED_DEPTH})
+        if (std::find(order.begin(), order.end(), d) == order.end())
+            order.push_back(d);
+    for (uint32_t category : order) {
+        switch (category) {
+        case TESSERA_RELAXED_SAMPLES:
+            while (state.samples > 0) {
+                state.samples = state.samples > 1 ? state.samples / 2 : 0;
+                attempts.push_back(state);
+            }
             break;
+        case TESSERA_RELAXED_SRGB:
+            if (state.srgb) {
+                state.srgb = false;
+                attempts.push_back(state);
+            }
+            break;
+        case TESSERA_RELAXED_DEPTH:
+        case TESSERA_RELAXED_STENCIL:
+            if (!state.relaxDepth) {
+                state.relaxDepth = true;
+                attempts.push_back(state);
+            }
+            break;
+        default:
+            break; // alpha and colour are not part of this ladder
+        }
     }
     return attempts;
 }

@@ -108,6 +108,20 @@ class Backend {
                                  const ContextObject& /*parent*/) const noexcept {
         return TESSERA_SHARE_OK;
     }
+    /* The framebuffer formats this backend offers for `config`, best first, with `relaxed` set against the
+     * request (tesseraEnumerateConfigs). `index` and `backend` are filled in by the caller. UNSUPPORTED =
+     * this backend cannot serve the request at all (the next one is asked), NO_MATCHING_CONFIG is not an
+     * error here: an empty list is a valid answer. */
+    virtual TesseraResult enumerateConfigs(const TesseraContextConfig& /*config*/,
+                                           std::vector<TesseraConfigInfo>& /*out*/) {
+        return TESSERA_ERROR_UNSUPPORTED;
+    }
+    /* The best-ranked format as the number a host creates its own window with (tesseraChooseWindowFormat).
+     * UNSUPPORTED for a kind of window this backend does not serve. */
+    virtual TesseraResult chooseWindowFormat(const TesseraContextConfig& /*config*/, uint32_t /*kind*/,
+                                             TesseraWindowFormat& /*out*/) {
+        return TESSERA_ERROR_UNSUPPORTED;
+    }
     /* Appends the GPUs this backend can use (tesseraEnumerateAdapters). `backend` is filled in by the caller.
      */
     virtual void enumerateAdapters(std::vector<TesseraAdapterInfo>& /*out*/) {}

@@ -50,6 +50,47 @@ Not covered by a cell: a driver that **grants** a context priority, a device UUI
 GLX server that advertises the extensions: those code paths are tested by unit tests over their decision logic and over fakes
 (`test_core`), not against a real driver.
 
+## Generated from `tessera-diag` (ABI 0.16.0)
+
+The tables between the markers are produced by `scripts/compat-from-diag.py` from the stored runs in `docs/compat-samples/`
+(`windows-nvidia-rtx3060-0.16.0.json`, `wsl2-mesa-d3d12-0.16.0.json`) and checked against them by the `compat_doc` test, so what
+they claim for these two machines is what the runs said. Regenerate after a new run with
+`python scripts/compat-from-diag.py <files> --label "<machine>" ... --embed docs/compat.md`. The hand-written tables above stay for
+the machines that have no stored run (the hosted CI runners, macOS).
+
+<!-- compat:generated:begin -->
+
+### Verified (rows)
+
+| Platform | Backend | GPU / driver | Suites run | Result |
+|---|---|---|---|---|
+| Windows 11, NVIDIA GeForce RTX 3060 Laptop (driver 546.30) | WGL | NVIDIA GeForce RTX 3060 Laptop GPU/PCIe/SSE2, 4.6.0 NVIDIA 546.30 (NVIDIA Corporation) | `tessera-diag` (27 of 28 strict cases granted) | pass (diag 0.16.0, ABI 1) |
+| WSL2 Ubuntu 22.04, Mesa 23.2 over Direct3D 12 (RTX 3060) | GLX | D3D12 (NVIDIA GeForce RTX 3060 Laptop GPU), 4.2 (Compatibility Profile) Mesa 23.2.1-1ubuntu3.1~22.04.4 (Microsoft Corporation) | `tessera-diag` (19 of 28 strict cases granted) | pass (diag 0.16.0, ABI 1) |
+| WSL2 Ubuntu 22.04, Mesa 23.2 over Direct3D 12 (RTX 3060) | EGL | D3D12 (NVIDIA GeForce RTX 3060 Laptop GPU), 4.2 (Compatibility Profile) Mesa 23.2.1-1ubuntu3.1~22.04.4 (Microsoft Corporation) | `tessera-diag` (21 of 28 strict cases granted) | pass (diag 0.16.0, ABI 1) |
+
+### Optional features, by driver
+
+| Feature | WGL, NVIDIA GeForce RTX 3060 Laptop GPU/PCIe/SSE2 | GLX, D3D12 (NVIDIA GeForce RTX 3060 Laptop GPU) | EGL, D3D12 (NVIDIA GeForce RTX 3060 Laptop GPU) |
+|---|---|---|---|
+| Highest GL core profile | 4.6 | 4.1 | 4.1 |
+| OpenGL ES contexts | yes (3.2) | yes (3.1) | yes (3.1) |
+| Debug context | ok | ok | ok |
+| Forward-compatible | ok | ok | ok |
+| Robust access / reset notification | ok / ok | **refused** (required extension missing: GLX_ARB_create_context_robustness) | ok / ok |
+| `KHR_no_error` | ok | ok | ok |
+| Release-flush control | ok | ok | ok |
+| 4x / 8x MSAA | ok / ok | ok / ok | ok / ok |
+| sRGB framebuffer | ok | ok | ok |
+| Float colour buffer | ok | **refused** (no framebuffer configuration matches the requested configuration: the ...) | ok |
+| Stereo | **refused** (no pixel format matches the requested configuration: the driver offers...) | **refused** (no framebuffer configuration matches the requested configuration: the ...) | **refused** (stereo is not available through EGL pbuffers) |
+| Double-buffered | ok | ok | **refused** (EGL pbuffer/surfaceless drawables are single-buffered: drop TESSERA_FL...) |
+| Pbuffer / no-drawable (FBO only) | ok / ok | ok / ok | ok / ok |
+| Swap control (window) | control + adaptive + read-back | none | none |
+| Renders on (the baseline context) | hardware | hardware | hardware |
+| Formats serving a default request (best) | 176 (best: rgba 8888, depth 0, stencil 0, 0x, id 14) | 204 (best: rgba 8888, depth 0, stencil 0, 0x, id 136) | 32 (best: rgba 8888, depth 0, stencil 0, 0x, id 1) |
+
+<!-- compat:generated:end -->
+
 ## Sharing between contexts, measured (ABI 0.15.0)
 
 `tests/interop_common.hpp: sharingExplained` creates a parent, then a context with `shareWith` for each difference below, and prints
@@ -59,14 +100,21 @@ what happened next to `tesseraCanShare`'s verdict (the two must agree). "ok" = t
 |---|---|---|---|
 | Same request; stencil 8; 4x MSAA; sRGB; alpha 8; debug context; core 3.3 against a compatibility parent | ok | ok | ok |
 | Float colour buffer | ok | not creatable here at all | ok |
-| Depth buffer 16 bits against the parent's 24 | **fails if the child makes its own format** (`wglShareLists` / `wglCreateContextAttribsARB` error); ok now: the library reuses the parent's format | ok | ok |
-| Depth buffer 32 bits against the parent's 24 | **fails** (`NO_MATCHING_CONFIG`, verdict `FORMAT_MISMATCH`) | ok | ok |
+| Depth buffer 16 or 32 bits against the parent's 24 | ok (see the correction below) | ok | ok |
 | OpenGL ES child of an OpenGL parent | ok (accepted by the driver) | ok | refused by Tessera (verdict `API_MISMATCH`) |
 
 **Windows Server on the hosted runner (Microsoft GDI Generic, OpenGL 1.1):** it refuses to share between ANY two different pixel
 formats (an alpha channel against none: `wglShareLists` "the pixel format is invalid"), and that is reported as `NO_MATCHING_CONFIG` with
-the reason, not as a platform error; `tesseraCanShare` does not predict it (a "yes" is best knowledge), only NVIDIA's depth rule is
-predicted, because only that one was measured both ways.
+the reason, not as a platform error; `tesseraCanShare` does not predict it (a "yes" is best knowledge). The child reuses the parent's
+pixel format when it already serves the request, which is what lets two contexts of the same request share there.
+
+**Correction (ABI 0.16.0, ADR 0019): the "NVIDIA depth rule" of 0.15.0 does not exist.** Before the ranking, asking for depth 16 or 32 made
+`wglChoosePixelFormatARB` return one of Microsoft's generic (GDI) formats, which have those depths, and a generic format cannot share
+with the driver's own. The 168 accelerated, double-buffered window formats of the NVIDIA driver (546.30) come in 44 kinds (depth 0 or 24,
+stencil 0 or 8, alpha 0, 8 or 16, 8-bit or 16-bit float colour, 0 to 16 samples); one context of each kind was paired with one of each
+kind, 1,936 ordered pairs through `wglShareLists`, and all of them shared. There is no 16- or 32-bit depth window format on this driver.
+Software formats are no longer candidates when the machine has a driver of its own, so a depth request is served by the 24-bit format
+(or best-effort gives depth up), and `tesseraCanShare` predicts no format mismatch on WGL.
 
 Not measured: AMD and Intel drivers, macOS beyond the hosted VM (there a core and a legacy context cannot share: verdict
 `PROFILE_MISMATCH`, tested on the fake and the real framework).

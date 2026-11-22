@@ -31,7 +31,7 @@ extern "C" {
 /* ---------------------------------------------------------------- version */
 
 #define TESSERA_VERSION_MAJOR 0
-#define TESSERA_VERSION_MINOR 15
+#define TESSERA_VERSION_MINOR 16
 #define TESSERA_VERSION_PATCH 0
 
 /** Incremented on every incompatible change to the C ABI, independent of the semantic version. */
@@ -144,6 +144,36 @@ typedef uint32_t TesseraEnum;
  * thread, context current), so the context-lost callback fires without the application polling. No effect on
  * contexts without reset notification. */
 #define TESSERA_FLAG_NO_RESET_POLL 0x0800u
+/** Fail with NO_MATCHING_CONFIG rather than return a context that runs on the CPU (GDI's GL 1.1, llvmpipe,
+ * WARP, Apple's software renderer); TesseraContextInfo::accelerated says which you got otherwise (0.16.0).
+ * The check is made on the context that was created, so it also covers a driver that falls back to software
+ * by itself. */
+#define TESSERA_FLAG_REQUIRE_ACCELERATED 0x1000u
+
+/** What a framebuffer request gave up (TesseraContextInfo::relaxed, TesseraConfigInfo::relaxed, 0.16.0): one
+ * bit per part of the request the context does NOT fully have. Strict requests never set one (they fail
+ * instead). The same bits are used by TesseraContextConfig::relaxFirst. */
+#define TESSERA_RELAXED_SAMPLES 0x01u /**< fewer samples than asked */
+#define TESSERA_RELAXED_SRGB 0x02u    /**< no sRGB framebuffer */
+#define TESSERA_RELAXED_DEPTH 0x04u   /**< fewer depth bits */
+#define TESSERA_RELAXED_STENCIL 0x08u /**< fewer stencil bits */
+#define TESSERA_RELAXED_ALPHA 0x10u   /**< fewer alpha bits */
+#define TESSERA_RELAXED_COLOR 0x20u   /**< fewer red, green or blue bits */
+#define TESSERA_RELAXED_VERSION                                                                              \
+    0x40u /**< an older OpenGL version than asked for (never happens for the minimum) */
+#define TESSERA_RELAXED_FLAGS                                                                                \
+    0x80u /**< a context flag was dropped (robustness, no-error, debug, priority, ...) */
+
+/** TesseraContextInfo::accelerated */
+#define TESSERA_ACCEL_UNKNOWN 0u /**< not known */
+#define TESSERA_ACCEL_SOFTWARE                                                                               \
+    1u /**< the CPU renders (GDI Generic, llvmpipe, WARP, SwiftShader, Apple Software) */
+#define TESSERA_ACCEL_HARDWARE 2u /**< a GPU renders */
+
+/** TesseraConfigInfo::caveats (0.16.0) */
+#define TESSERA_CAVEAT_SLOW 0x1u /**< the driver says it is slow (EGL_SLOW_CONFIG, GLX_SLOW_CONFIG) */
+#define TESSERA_CAVEAT_NON_CONFORMANT 0x2u /**< does not pass the conformance tests */
+#define TESSERA_CAVEAT_SOFTWARE 0x4u       /**< a software format (WGL generic, no acceleration) */
 
 /** TesseraContextConfig::surface - what the context will be able to render to */
 #define TESSERA_SURFACE_DEFAULT 0x0000u /**< backend picks the safest available */
@@ -222,6 +252,18 @@ typedef struct TesseraContextConfig {
      * that cannot honour it reports UNSUPPORTED, one that cannot find it NO_MATCHING_CONFIG. Not combinable
      * with adapterLuid or gpuPreference. */
     char adapter[48];
+    /* Added in 0.16.0; the struct grew (an older caller's missing fields read as zero). */
+    /** Use the format at this position of tesseraEnumerateConfigs for the same request (1 = the best),
+     * instead of ranking and taking the first one that works. 0 = no request. Fails with NO_MATCHING_CONFIG
+     * when the position does not exist or that format cannot be used, never with another format. */
+    uint32_t configIndex;
+    uint32_t reserved32; /**< zero */
+    /** What may be given up first, as TESSERA_RELAXED_SAMPLES/_SRGB/_DEPTH/_STENCIL/_ALPHA/_COLOR values,
+     * most expendable first; zero entries are skipped. What is not listed follows in the default order
+     * (samples, sRGB, depth, stencil); alpha and colour bits are given up only when listed. Only used by
+     * TESSERA_FALLBACK_BEST_EFFORT: a strict request gives nothing up. */
+    uint32_t relaxFirst[4];
+    uint64_t reserved[2]; /**< zero */
 } TesseraContextConfig;
 
 /** Zeroed config with structSize set: `TesseraContextConfig cfg = tesseraDefaultContextConfig();`
@@ -258,7 +300,17 @@ typedef struct TesseraContextInfo {
      * when it cannot (GLX, a Windows machine with two adapters of one vendor). Added in 0.14.0, taken from
      * the reserved space. */
     char adapter[48];
-    uint64_t reserved[1];
+    /* The last 8 bytes, taken from the reserved space in 0.16.0 (the size did not change, so the offsets of
+     * TesseraProbeReport and of older callers stay valid). */
+    /** The backend's own id of the framebuffer format in use (WGL: pixel format index; GLX: GLX_FBCONFIG_ID;
+     * EGL: EGL_CONFIG_ID; all fit 32 bits), 0 where there is none. */
+    uint32_t configId;
+    /** TESSERA_RELAXED_* bits: what the context does not have of what was asked. Computed from the request
+     * and what the driver reports, so it also catches a driver that grants less than the format promised. */
+    uint16_t relaxed;
+    /** TESSERA_ACCEL_*: hardware or CPU rendering. */
+    uint8_t accelerated;
+    uint8_t reserved8; /**< zero */
 } TesseraContextInfo;
 
 static inline TesseraContextInfo tesseraDefaultContextInfo(void) {
@@ -426,6 +478,125 @@ TESSERA_API TesseraResult TESSERA_CALL tesseraCreateContextForWindow(const Tesse
                                                                      uint64_t nativeWindow, uint32_t flags,
                                                                      TesseraContext* outContext);
 
+/* --------------------------------------------------- choosing the framebuffer format (0.16.0)
+ *
+ * The formats a driver offers are ranked by ONE function shared by every backend, so the driver's own
+ * ordering never decides: no missing requirement first (a strict request has none), then the format with the
+ * fewest caveats (software, slow, non-conformant), then the smallest excess in colour/depth/stencil, the
+ * exact sample count over a larger one, and finally the lowest native id. The same request on the same driver
+ * always gives the same format, whatever order the driver listed them in.
+ */
+typedef struct TesseraConfigInfo {
+    uint32_t structSize; /**< in, per element: sizeof(TesseraConfigInfo); also the array stride */
+    uint32_t index;      /**< 1-based position in the ranking: what TesseraContextConfig::configIndex takes */
+    uint64_t nativeId;   /**< WGL: the pixel format index (SetPixelFormat); GLX: GLX_FBCONFIG_ID; EGL:
+                            EGL_CONFIG_ID; 0 = none */
+    int32_t redBits, greenBits, blueBits, alphaBits;
+    int32_t depthBits, stencilBits;
+    int32_t samples;
+    uint32_t flags;   /**< what the format has: TESSERA_FLAG_SRGB, _FLOAT_COLOR, _DOUBLE_BUFFER, _STEREO */
+    uint32_t caveats; /**< TESSERA_CAVEAT_* */
+    uint32_t accelerated; /**< TESSERA_ACCEL_*, as far as the format alone says (a driver can still fall back
+                             later) */
+    uint32_t
+        relaxed; /**< TESSERA_RELAXED_*: what the request would NOT have with this format (0 = all of it) */
+    uint32_t reserved32;
+    char backend[16]; /**< "wgl", "glx", "egl", "cgl", "software": the backend that offers it */
+    uint64_t reserved[4];
+} TesseraConfigInfo;
+
+static inline TesseraConfigInfo tesseraDefaultConfigInfo(void) {
+    TesseraConfigInfo c;
+    memset(&c, 0, sizeof c);
+    c.structSize = (uint32_t)sizeof c;
+    return c;
+}
+
+/**
+ * The framebuffer formats the first backend that can serve `config` offers for it, best first, with what each
+ * would give up (`relaxed`): no context is created for you, so this is cheap enough to ask before a window is
+ * built. A strict request lists only the formats that meet it completely; a best-effort one also lists the
+ * formats that meet the part it may give up. Writes up to `capacity` entries into `out` (each with structSize
+ * set, the stride); `*outCount` is always the TOTAL, so call once with capacity 0 and out NULL to size the
+ * array. TesseraContextConfig::configIndex and shareWith are ignored. A backend that cannot list its formats
+ * (CGL lists the ones its own choice ladder yields) says so in docs/adr/0019.
+ */
+TESSERA_API TesseraResult TESSERA_CALL tesseraEnumerateConfigs(const TesseraContextConfig* config,
+                                                               TesseraConfigInfo* out, int32_t capacity,
+                                                               int32_t* outCount);
+
+/**
+ * The window format a host must give its own window so that Tessera can attach to it without touching the
+ * window's pixel format (see tesseraCreateContextForWindow): the best-ranked format of the backend that
+ * serves windows of `windowKind`, as the native number to create the window with.
+ *  - TESSERA_WINDOW_WIN32: `nativeId` is the pixel format index for SetPixelFormat (WGL).
+ *  - TESSERA_WINDOW_X11: `nativeId` is the X VisualID and `depth` its depth, to create the window with (GLX,
+ * or EGL on X11: EGL_NATIVE_VISUAL_ID). UNSUPPORTED for other kinds, or where the backend has no window
+ * format to hand out. `configIndex` selects another format of the same ranking.
+ */
+typedef struct TesseraWindowFormat {
+    uint32_t structSize; /**< in: sizeof(TesseraWindowFormat) */
+    uint32_t kind;       /**< out: the TESSERA_WINDOW_* kind asked for */
+    uint64_t nativeId;   /**< out: see above */
+    int32_t depth;       /**< out: X11: the visual's depth; 0 otherwise */
+    uint32_t relaxed;    /**< out: TESSERA_RELAXED_*, what this format would give up against the request */
+    uint64_t configId;   /**< out: the id TesseraContextInfo::configId reports for contexts made with it */
+    char backend[16];    /**< out */
+    uint64_t reserved[4];
+} TesseraWindowFormat;
+
+static inline TesseraWindowFormat tesseraDefaultWindowFormat(void) {
+    TesseraWindowFormat w;
+    memset(&w, 0, sizeof w);
+    w.structSize = (uint32_t)sizeof w;
+    return w;
+}
+
+TESSERA_API TesseraResult TESSERA_CALL tesseraChooseWindowFormat(const TesseraContextConfig* config,
+                                                                 uint32_t windowKind,
+                                                                 TesseraWindowFormat* outFormat);
+
+/* ------------------------------------------------------------------ what was tried (0.16.0)
+ *
+ * Every step a create, probe or attach took and how it ended, in order: the formats tried, the version rungs,
+ * the window surfaces. When a request fails this is the answer to "why", and tessera-diag uses it to say what
+ * to change. The trace of the LAST create/probe/attach/enumerate of the calling thread is kept (at most 64
+ * steps; the first ones win when there are more); it costs nothing when nobody reads it.
+ */
+#define TESSERA_ATTEMPT_CONFIG                                                                               \
+    1 /**< choosing a framebuffer format: `configId` is the one tried (0 = none left) */
+#define TESSERA_ATTEMPT_VERSION 2 /**< one OpenGL / ES version rung of the ladder */
+#define TESSERA_ATTEMPT_SURFACE 3 /**< making a window or pbuffer surface for a format */
+#define TESSERA_ATTEMPT_BACKEND 4 /**< a backend declined or failed as a whole (its name is in `backend`) */
+#define TESSERA_MAX_ATTEMPTS 64
+
+typedef struct TesseraAttempt {
+    uint32_t structSize;  /**< in, per element: sizeof(TesseraAttempt); also the array stride */
+    uint32_t kind;        /**< TESSERA_ATTEMPT_* */
+    int32_t result;       /**< TESSERA_SUCCESS, or the result code this step ended with */
+    uint32_t relaxed;     /**< CONFIG: TESSERA_RELAXED_* of that format against the request */
+    int32_t versionMajor; /**< VERSION: the rung */
+    int32_t versionMinor;
+    uint64_t configId; /**< CONFIG, SURFACE: the native id of the format (see TesseraConfigInfo::nativeId) */
+    char backend[16];
+    char detail[160]; /**< what the driver said, or what was missing: for people */
+    uint64_t reserved[2];
+} TesseraAttempt;
+
+static inline TesseraAttempt tesseraDefaultAttempt(void) {
+    TesseraAttempt a;
+    memset(&a, 0, sizeof a);
+    a.structSize = (uint32_t)sizeof a;
+    return a;
+}
+
+/** The trace of the calling thread's last tesseraCreateContext / ForWindow / ForNativeWindow / Probe /
+ * EnumerateConfigs / ChooseWindowFormat. `*outCount` is the number of steps recorded (at most
+ * TESSERA_MAX_ATTEMPTS); up to `capacity` are written to `out` (stride = each element's structSize). Capacity
+ * 0 with out NULL asks for the count. Needs no tesseraInit and never fails for lack of a trace (count 0). */
+TESSERA_API TesseraResult TESSERA_CALL tesseraGetAttempts(TesseraAttempt* out, int32_t capacity,
+                                                          int32_t* outCount);
+
 /* ------------------------------------------------------------------------ probing
  *
  * "Would this request work here, and what would I get?" Creates the context for real (that is the only honest
@@ -446,13 +617,21 @@ typedef struct TesseraProbeReport {
                         */
     char message[256]; /**< why it failed (truncated); empty on success */
     uint64_t reserved[4];
+    /** Added in 0.16.0 (the struct grew): the steps the probe took (what tesseraGetAttempts returns, the
+     * first TESSERA_PROBE_ATTEMPTS of them); `attemptCount` is how many are filled in. */
+    int32_t attemptCount;
+    uint32_t reserved32;
+    TesseraAttempt attempts[16];
 } TesseraProbeReport;
+#define TESSERA_PROBE_ATTEMPTS 16
 
 static inline TesseraProbeReport tesseraDefaultProbeReport(void) {
     TesseraProbeReport r;
     memset(&r, 0, sizeof r);
     r.structSize = (uint32_t)sizeof r;
     r.info.structSize = (uint32_t)sizeof r.info;
+    for (int i = 0; i < 16; ++i)
+        r.attempts[i].structSize = (uint32_t)sizeof r.attempts[i];
     return r;
 }
 
@@ -583,8 +762,8 @@ TESSERA_API TesseraResult TESSERA_CALL tesseraRecreateContextWithPolicy(TesseraC
     6 /**< the parent lives on another display/connection (a window of another server, another EGL device)   \
        */
 #define TESSERA_SHARE_FORMAT_MISMATCH                                                                        \
-    7 /**< the request needs a framebuffer format the parent's cannot share with (WGL/NVIDIA: a deeper depth \
-         buffer than the parent's) */
+    7 /**< the request needs a framebuffer format the parent's cannot share with (no backend predicts it     \
+         today, see docs/compat.md) */
 TESSERA_API TesseraResult TESSERA_CALL tesseraCanShare(const TesseraContextConfig* config,
                                                        TesseraContext parent, int32_t* outReason);
 

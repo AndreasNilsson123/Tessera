@@ -11,6 +11,12 @@
  *   tessera-diag --quick         a short list of cases instead of the full matrix
  *   tessera-diag --bench-swap [S]  frame pacing: vsync on/off (and adaptive) in a real window, S seconds each
  *                                (default 2); Windows and X11 only. Add --json for machine-readable output.
+ *   tessera-diag --explain SPEC  why a request fails here, and the smallest change to it that works (SPEC:
+ *                                gl|gles, version=4.6, profile=core|compat, depth=24, stencil=8, alpha=8,
+ *                                samples=4, srgb, float, double, stereo, debug, robust, reset, noerror,
+ *                                pbuffer, accelerated, best-effort; comma-separated). Every trial is a real
+ *                                tesseraProbe, so the suggestion comes from the library's own ranking and
+ *                                version ladder, never a second implementation.
  *
  * Exit status: 0 if at least one backend could create a context, 1 if none could, 2 on a usage error.
  * Every case is a real create-inspect-destroy of a context in STRICT mode, so "refused" means the driver
@@ -50,7 +56,8 @@
 
 static int g_json = 0;
 static int g_quick = 0;
-static double g_benchSeconds = 0; /* > 0: --bench-swap */
+static double g_benchSeconds = 0;    /* > 0: --bench-swap */
+static const char* g_explain = NULL; /* --explain SPEC */
 
 /* ------------------------------------------------------------------ small output helpers */
 
@@ -103,7 +110,8 @@ static const struct {
                   {TESSERA_FLAG_FLOAT_COLOR, "float-color"},
                   {TESSERA_FLAG_DOUBLE_BUFFER, "double-buffer"},
                   {TESSERA_FLAG_STEREO, "stereo"},
-                  {TESSERA_FLAG_RELEASE_FLUSH, "release-flush"}};
+                  {TESSERA_FLAG_RELEASE_FLUSH, "release-flush"},
+                  {TESSERA_FLAG_REQUIRE_ACCELERATED, "require-accelerated"}};
 
 static void flagsText(uint32_t flags, char* out, size_t cap) {
     size_t n = 0;
@@ -192,23 +200,80 @@ typedef struct {
     int created;
 } BackendSummary;
 
+static const char* accelName(uint32_t a) {
+    return a == TESSERA_ACCEL_HARDWARE ? "hardware" : a == TESSERA_ACCEL_SOFTWARE ? "software" : "unknown";
+}
+
+/* TESSERA_RELAXED_* as words ("samples,depth"), empty when nothing was given up. */
+static void relaxedText(uint32_t relaxed, char* out, size_t cap) {
+    static const struct {
+        uint32_t bit;
+        const char* name;
+    } kNames[] = {{TESSERA_RELAXED_SAMPLES, "samples"}, {TESSERA_RELAXED_SRGB, "srgb"},
+                  {TESSERA_RELAXED_DEPTH, "depth"},     {TESSERA_RELAXED_STENCIL, "stencil"},
+                  {TESSERA_RELAXED_ALPHA, "alpha"},     {TESSERA_RELAXED_COLOR, "color"},
+                  {TESSERA_RELAXED_VERSION, "version"}, {TESSERA_RELAXED_FLAGS, "flags"}};
+    size_t n = 0;
+    out[0] = '\0';
+    for (size_t k = 0; k < sizeof kNames / sizeof *kNames; ++k) {
+        if (!(relaxed & kNames[k].bit))
+            continue;
+        int w = snprintf(out + n, cap - n, "%s%s", n ? "," : "", kNames[k].name);
+        if (w < 0 || (size_t)w >= cap - n)
+            return;
+        n += (size_t)w;
+    }
+}
+
 static void printInfoText(const TesseraContextInfo* i) {
-    char flags[160];
+    char flags[160], relaxed[96];
     flagsText(i->flags, flags, sizeof flags);
+    relaxedText(i->relaxed, relaxed, sizeof relaxed);
     printf("%s %d.%d %s", apiName(i->api), i->versionMajor, i->versionMinor, profileName(i->profile));
     printf(" | rgba %d%d%d%d d%d s%d x%d | %s%s%s", i->redBits, i->greenBits, i->blueBits, i->alphaBits,
            i->depthBits, i->stencilBits, i->samples, surfaceName(i->surface), flags[0] ? " | " : "", flags);
+    printf(" | %s, format %u%s%s", accelName(i->accelerated), i->configId, relaxed[0] ? ", gave up " : "",
+           relaxed);
 }
 
 static void printInfoJson(const TesseraContextInfo* i) {
-    char flags[160];
+    char flags[160], relaxed[96];
     flagsText(i->flags, flags, sizeof flags);
+    relaxedText(i->relaxed, relaxed, sizeof relaxed);
     printf("{\"api\":\"%s\",\"version\":\"%d.%d\",\"profile\":\"%s\",\"red\":%d,\"green\":%d,\"blue\":%d,"
            "\"alpha\":%d,\"depth\":%d,"
-           "\"stencil\":%d,\"samples\":%d,\"surface\":\"%s\",\"flags\":\"%s\"}",
+           "\"stencil\":%d,\"samples\":%d,\"surface\":\"%s\",\"flags\":\"%s\","
+           "\"accelerated\":\"%s\",\"formatId\":%u,\"relaxed\":\"%s\"}",
            apiName(i->api), i->versionMajor, i->versionMinor, profileName(i->profile), i->redBits,
            i->greenBits, i->blueBits, i->alphaBits, i->depthBits, i->stencilBits, i->samples,
-           surfaceName(i->surface), flags);
+           surfaceName(i->surface), flags, accelName(i->accelerated), i->configId, relaxed);
+}
+
+/* How many framebuffer formats serve a request, and the best one (tesseraEnumerateConfigs). */
+static void printFormats(const TesseraContextConfig* cfg) {
+    int32_t count = 0;
+    if (tesseraEnumerateConfigs(cfg, NULL, 0, &count) != TESSERA_SUCCESS)
+        return;
+    TesseraConfigInfo best = tesseraDefaultConfigInfo();
+    if (count > 0) {
+        if (tesseraEnumerateConfigs(cfg, &best, 1, &count) != TESSERA_SUCCESS)
+            return;
+    }
+    if (g_json) {
+        printf(",\"formats\":{\"count\":%d", (int)count);
+        if (count > 0)
+            printf(",\"best\":{\"id\":%llu,\"red\":%d,\"green\":%d,\"blue\":%d,\"alpha\":%d,\"depth\":%d,"
+                   "\"stencil\":%d,\"samples\":%d}",
+                   (unsigned long long)best.nativeId, best.redBits, best.greenBits, best.blueBits,
+                   best.alphaBits, best.depthBits, best.stencilBits, best.samples);
+        printf("}");
+    } else if (count > 0) {
+        printf("  formats  : %d serve the baseline request; best: rgba %d%d%d%d d%d s%d x%d (id %llu)\n",
+               (int)count, best.redBits, best.greenBits, best.blueBits, best.alphaBits, best.depthBits,
+               best.stencilBits, best.samples, (unsigned long long)best.nativeId);
+    } else {
+        printf("  formats  : none serve the baseline request\n");
+    }
 }
 
 /* What swap control the backend offers, read from a real context (best-effort: the baseline request). */
@@ -332,6 +397,9 @@ static BackendSummary runBackend(const char* name, int* firstBackend) {
             jstr(baseline.info.version);
             printf(",\"adapter\":");
             jstr(baseline.info.adapter);
+            printf(",\"accelerated\":");
+            jstr(accelName(baseline.info.accelerated));
+            printFormats(&base);
             const SwapReport sw = probeSwapControl();
             if (sw.known)
                 printf(",\"swapControl\":{\"control\":%s,\"adaptive\":%s,\"readback\":%s}",
@@ -351,6 +419,8 @@ static BackendSummary runBackend(const char* name, int* firstBackend) {
                    baseline.info.renderer, baseline.info.version);
             if (baseline.info.adapter[0])
                 printf("  served by: %s\n", baseline.info.adapter);
+            printf("  renders on: %s\n", accelName(baseline.info.accelerated));
+            printFormats(&base);
             printAdapters();
         } else {
             printf("  %s: %s\n", tesseraResultString(r), baseline.message);
@@ -694,9 +764,327 @@ static const char* platformName(void) {
 #endif
 }
 
+/* ------------------------------------------------------------------ --explain */
+
+/* A request from "gl,version=4.6,profile=core,depth=24,samples=16,srgb". Returns 0 for an unknown word. */
+static int parseSpec(const char* spec, TesseraContextConfig* c) {
+    char buf[256];
+    if (strlen(spec) >= sizeof buf)
+        return 0;
+    snprintf(buf, sizeof buf, "%s", spec);
+    *c = tesseraDefaultContextConfig();
+    c->api = TESSERA_API_OPENGL;
+    c->fallback = TESSERA_FALLBACK_STRICT;
+    for (char* w = strtok(buf, ","); w; w = strtok(NULL, ",")) {
+        int a = 0, b = 0;
+        if (!strcmp(w, "gl"))
+            c->api = TESSERA_API_OPENGL;
+        else if (!strcmp(w, "gles"))
+            c->api = TESSERA_API_OPENGL_ES;
+        else if (sscanf(w, "version=%d.%d", &a, &b) == 2) {
+            c->versionMajor = a;
+            c->versionMinor = b;
+        } else if (!strcmp(w, "profile=core"))
+            c->profile = TESSERA_PROFILE_CORE;
+        else if (!strcmp(w, "profile=compat"))
+            c->profile = TESSERA_PROFILE_COMPATIBILITY;
+        else if (sscanf(w, "depth=%d", &a) == 1)
+            c->depthBits = a;
+        else if (sscanf(w, "stencil=%d", &a) == 1)
+            c->stencilBits = a;
+        else if (sscanf(w, "alpha=%d", &a) == 1)
+            c->alphaBits = a;
+        else if (sscanf(w, "samples=%d", &a) == 1)
+            c->samples = a;
+        else if (!strcmp(w, "srgb"))
+            c->flags |= TESSERA_FLAG_SRGB;
+        else if (!strcmp(w, "float"))
+            c->flags |= TESSERA_FLAG_FLOAT_COLOR;
+        else if (!strcmp(w, "double"))
+            c->flags |= TESSERA_FLAG_DOUBLE_BUFFER;
+        else if (!strcmp(w, "stereo"))
+            c->flags |= TESSERA_FLAG_STEREO;
+        else if (!strcmp(w, "debug"))
+            c->flags |= TESSERA_FLAG_DEBUG;
+        else if (!strcmp(w, "robust"))
+            c->flags |= TESSERA_FLAG_ROBUST_ACCESS;
+        else if (!strcmp(w, "reset"))
+            c->flags |= TESSERA_FLAG_ROBUST_ACCESS | TESSERA_FLAG_RESET_NOTIFICATION;
+        else if (!strcmp(w, "noerror"))
+            c->flags |= TESSERA_FLAG_NO_ERROR;
+        else if (!strcmp(w, "pbuffer"))
+            c->surface = TESSERA_SURFACE_PBUFFER;
+        else if (!strcmp(w, "accelerated"))
+            c->flags |= TESSERA_FLAG_REQUIRE_ACCELERATED;
+        else if (!strcmp(w, "best-effort"))
+            c->fallback = TESSERA_FALLBACK_BEST_EFFORT;
+        else
+            return 0;
+    }
+    return 1;
+}
+
+static void describeRequest(const TesseraContextConfig* c, char* out, size_t cap) {
+    char flags[200];
+    flagsText(c->flags, flags, sizeof flags);
+    snprintf(out, cap, "%s %d.%d %s, depth %d stencil %d alpha %d samples %d%s%s, %s", apiName(c->api),
+             c->versionMajor, c->versionMinor, profileName(c->profile), c->depthBits, c->stencilBits,
+             c->alphaBits, c->samples, flags[0] ? ", " : "", flags,
+             c->fallback == TESSERA_FALLBACK_STRICT ? "strict" : "best effort");
+}
+
+/* One step of "what could be asked for less": changes `c` and says what it did; 0 when there is nothing left
+ * to give up in that category. Called again on the result, it goes one step further (samples 16 -> 8 -> 4 ...
+ * -> 0). */
+typedef int (*EditFn)(TesseraContextConfig* c, char* what, size_t cap);
+
+#define FLAG_EDIT(NAME, FLAG, TEXT)                                                                          \
+    static int NAME(TesseraContextConfig* c, char* what, size_t cap) {                                       \
+        if (!(c->flags & (FLAG)))                                                                            \
+            return 0;                                                                                        \
+        c->flags &= ~(uint32_t)(FLAG);                                                                       \
+        snprintf(what, cap, "%s", TEXT);                                                                     \
+        return 1;                                                                                            \
+    }
+FLAG_EDIT(editNoAccel, TESSERA_FLAG_REQUIRE_ACCELERATED,
+          "accept a software renderer (drop require-accelerated)")
+FLAG_EDIT(editNoReset, TESSERA_FLAG_RESET_NOTIFICATION, "drop reset notification")
+FLAG_EDIT(editNoRobust, TESSERA_FLAG_ROBUST_ACCESS, "drop robust access")
+FLAG_EDIT(editNoNoError, TESSERA_FLAG_NO_ERROR, "drop no-error")
+FLAG_EDIT(editNoDebug, TESSERA_FLAG_DEBUG, "drop the debug flag")
+FLAG_EDIT(editNoSrgb, TESSERA_FLAG_SRGB, "drop sRGB")
+FLAG_EDIT(editNoFloat, TESSERA_FLAG_FLOAT_COLOR, "drop the float colour buffer")
+FLAG_EDIT(editNoStereo, TESSERA_FLAG_STEREO, "drop stereo")
+FLAG_EDIT(editNoDouble, TESSERA_FLAG_DOUBLE_BUFFER, "drop double buffering")
+
+static int editSamples(TesseraContextConfig* c, char* what, size_t cap) {
+    if (c->samples <= 0)
+        return 0;
+    c->samples = c->samples > 1 ? c->samples / 2 : 0;
+    snprintf(what, cap, "lower the samples to %d", c->samples);
+    return 1;
+}
+static int editStencil(TesseraContextConfig* c, char* what, size_t cap) {
+    if (c->stencilBits <= 0)
+        return 0;
+    c->stencilBits = 0;
+    snprintf(what, cap, "drop the stencil buffer");
+    return 1;
+}
+static int editAlpha(TesseraContextConfig* c, char* what, size_t cap) {
+    if (c->alphaBits <= 0)
+        return 0;
+    c->alphaBits = 0;
+    snprintf(what, cap, "drop the alpha channel");
+    return 1;
+}
+static int editDepth(TesseraContextConfig* c, char* what, size_t cap) {
+    if (c->depthBits <= 0)
+        return 0;
+    c->depthBits = c->depthBits > 16 ? 16 : 0;
+    snprintf(what, cap, "lower the depth buffer to %d bits", c->depthBits);
+    return 1;
+}
+static int editVersion(TesseraContextConfig* c, char* what, size_t cap) {
+    if (c->versionMajor == 0)
+        return 0;
+    if (c->api == TESSERA_API_OPENGL &&
+        (c->versionMajor > 4 || (c->versionMajor == 4 && c->versionMinor > 6))) {
+        c->versionMajor = 4; /* newer than any OpenGL there is: the newest one is the first thing to try */
+        c->versionMinor = 6;
+    } else if (c->api == TESSERA_API_OPENGL_ES) {
+        if (c->versionMajor == 3 && c->versionMinor > 0)
+            --c->versionMinor;
+        else if (c->versionMajor == 3)
+            c->versionMajor = 2, c->versionMinor = 0;
+        else
+            return 0;
+    } else if (c->versionMinor > 0 &&
+               !(c->profile != TESSERA_PROFILE_ANY && c->versionMajor == 3 && c->versionMinor <= 2)) {
+        --c->versionMinor;
+    } else if (c->versionMajor > 3) {
+        --c->versionMajor;
+        c->versionMinor = c->versionMajor == 3 ? 3 : 6;
+    } else {
+        return 0;
+    }
+    snprintf(what, cap, "lower the minimum version to %d.%d", c->versionMajor, c->versionMinor);
+    return 1;
+}
+static int editProfile(TesseraContextConfig* c, char* what, size_t cap) {
+    if (c->profile == TESSERA_PROFILE_ANY)
+        return 0;
+    c->profile = TESSERA_PROFILE_ANY;
+    snprintf(what, cap, "ask for no particular profile");
+    return 1;
+}
+static int editSurface(TesseraContextConfig* c, char* what, size_t cap) {
+    if (c->surface != TESSERA_SURFACE_PBUFFER)
+        return 0;
+    c->surface = TESSERA_SURFACE_DEFAULT;
+    snprintf(what, cap, "use the default surface instead of a pbuffer");
+    return 1;
+}
+static int editBestEffort(TesseraContextConfig* c, char* what, size_t cap) {
+    if (c->fallback == TESSERA_FALLBACK_BEST_EFFORT)
+        return 0;
+    c->fallback = TESSERA_FALLBACK_BEST_EFFORT;
+    snprintf(what, cap, "allow best effort (the result says what it gave up)");
+    return 1;
+}
+
+static const EditFn kEdits[] = {editNoAccel, editNoReset,   editNoRobust, editNoNoError, editNoDebug,
+                                editNoSrgb,  editNoFloat,   editNoStereo, editNoDouble,  editSamples,
+                                editStencil, editAlpha,     editDepth,    editVersion,   editProfile,
+                                editSurface, editBestEffort};
+
+static void printTrace(void) {
+    int32_t n = 0;
+    if (tesseraGetAttempts(NULL, 0, &n) != TESSERA_SUCCESS || n <= 0)
+        return;
+    TesseraAttempt* steps = (TesseraAttempt*)calloc((size_t)n, sizeof *steps);
+    if (!steps)
+        return;
+    for (int32_t i = 0; i < n; ++i)
+        steps[i] = tesseraDefaultAttempt();
+    if (tesseraGetAttempts(steps, n, &n) == TESSERA_SUCCESS) {
+        static const char* const kKind[] = {"?", "format", "version", "surface", "backend"};
+        for (int32_t i = 0; i < n; ++i) {
+            const TesseraAttempt* a = &steps[i];
+            char what[48] = "";
+            if (a->kind == TESSERA_ATTEMPT_VERSION)
+                snprintf(what, sizeof what, " %d.%d", a->versionMajor, a->versionMinor);
+            else if ((a->kind == TESSERA_ATTEMPT_CONFIG || a->kind == TESSERA_ATTEMPT_SURFACE) &&
+                     a->configId != 0)
+                snprintf(what, sizeof what, " #%llu", (unsigned long long)a->configId);
+            printf("    %2d. [%s] %s%s: %s%s%s\n", (int)i + 1, a->backend[0] ? a->backend : "-",
+                   a->kind <= 4 ? kKind[a->kind] : "?", what,
+                   a->result == TESSERA_SUCCESS ? "ok" : tesseraResultString(a->result),
+                   a->detail[0] ? " - " : "", a->detail);
+        }
+    }
+    free(steps);
+}
+
+static int runExplain(const char* only) {
+    TesseraContextConfig want;
+    if (!parseSpec(g_explain, &want)) {
+        fputs("tessera-diag: cannot read the --explain request; see the comment at the top of tessera_diag.c "
+              "for the words it "
+              "knows\n",
+              stderr);
+        return 2;
+    }
+    if (only)
+        SETENV("TESSERA_BACKEND", only);
+    tesseraTerminate();
+    if (tesseraInit() != TESSERA_SUCCESS) {
+        printf("Tessera could not start: %s\n", tesseraGetLastErrorMessage());
+        return 1;
+    }
+    char text[320];
+    describeRequest(&want, text, sizeof text);
+    TesseraProbeReport rep = tesseraDefaultProbeReport();
+    const TesseraResult r = tesseraProbe(&want, &rep);
+    if (g_json)
+        printf("{\"request\":");
+    if (g_json) {
+        jstr(text);
+        printf(",\"result\":");
+        jstr(tesseraResultString(r));
+        printf(",\"backend\":");
+        jstr(rep.backend);
+        printf(",\"message\":");
+        jstr(rep.message);
+    } else {
+        printf("Request: %s\n", text);
+    }
+    if (r == TESSERA_SUCCESS) {
+        if (g_json) {
+            printf(",\"info\":");
+            printInfoJson(&rep.info);
+            printf("}\n");
+        } else {
+            printf("It works here (%s): ", rep.backend);
+            printInfoText(&rep.info);
+            printf("\n");
+        }
+        tesseraTerminate();
+        return 0;
+    }
+    if (!g_json) {
+        printf("It does not work here: %s: %s\n", tesseraResultString(r), rep.message);
+        printf("What was tried (the library's own attempt trace):\n");
+        printTrace();
+    }
+
+    /* The smallest change: every edit on its own first (each is a real probe through the same ranking and
+     * version ladder), then, if no single one is enough, the edits together, one after the other. */
+    char found[8][96];
+    int nFound = 0;
+    for (size_t e = 0; e < sizeof kEdits / sizeof *kEdits && nFound < 8; ++e) {
+        TesseraContextConfig trial = want;
+        char what[96];
+        for (int step = 0; step < 24 && kEdits[e](&trial, what, sizeof what); ++step) {
+            TesseraProbeReport pr = tesseraDefaultProbeReport();
+            if (tesseraProbe(&trial, &pr) == TESSERA_SUCCESS) {
+                snprintf(found[nFound++], sizeof found[0], "%s", what);
+                break;
+            }
+        }
+    }
+    char together[640] = "";
+    if (nFound == 0) {
+        TesseraContextConfig trial = want;
+        size_t used = 0;
+        for (size_t e = 0; e < sizeof kEdits / sizeof *kEdits; ++e) {
+            char what[96];
+            int changed = 0;
+            while (kEdits[e](&trial, what, sizeof what)) {
+                changed = 1;
+                TesseraProbeReport pr = tesseraDefaultProbeReport();
+                if (tesseraProbe(&trial, &pr) == TESSERA_SUCCESS)
+                    break;
+            }
+            if (changed) {
+                int w = snprintf(together + used, sizeof together - used, "%s%s", used ? "; " : "", what);
+                if (w > 0 && (size_t)w < sizeof together - used)
+                    used += (size_t)w;
+                TesseraProbeReport pr = tesseraDefaultProbeReport();
+                if (tesseraProbe(&trial, &pr) == TESSERA_SUCCESS)
+                    break;
+            }
+        }
+        TesseraProbeReport pr = tesseraDefaultProbeReport();
+        if (tesseraProbe(&trial, &pr) != TESSERA_SUCCESS)
+            together[0] = '\0';
+    }
+    if (g_json) {
+        printf(",\"attempts\":%d,\"smallestChanges\":[", (int)rep.attemptCount);
+        for (int i = 0; i < nFound; ++i) {
+            printf("%s", i ? "," : "");
+            jstr(found[i]);
+        }
+        printf("],\"togetherNeeded\":");
+        jstr(together);
+        printf("}\n");
+    } else if (nFound > 0) {
+        printf("The smallest change that works (each one alone; probed for real):\n");
+        for (int i = 0; i < nFound; ++i)
+            printf("  - %s\n", found[i]);
+    } else if (together[0]) {
+        printf("No single change is enough; these together work: %s\n", together);
+    } else {
+        printf("No change to the request makes it work here: this machine cannot create an OpenGL context at "
+               "all.\n");
+    }
+    tesseraTerminate();
+    return 1;
+}
+
 static void usage(void) {
     fputs("usage: tessera-diag [--json] [--quick] [--backend wgl|glx|egl|cgl] [--bench-swap [SECONDS]] "
-          "[--help]\n",
+          "[--explain SPEC] [--help]\n",
           stderr);
 }
 
@@ -709,6 +1097,8 @@ int main(int argc, char** argv) {
             g_quick = 1;
         else if (!strcmp(argv[i], "--backend") && i + 1 < argc)
             only = argv[++i];
+        else if (!strcmp(argv[i], "--explain") && i + 1 < argc)
+            g_explain = argv[++i];
         else if (!strcmp(argv[i], "--bench-swap")) {
             g_benchSeconds = 2.0;
             if (i + 1 < argc && argv[i + 1][0] >= '0' && argv[i + 1][0] <= '9') {
@@ -736,6 +1126,8 @@ int main(int argc, char** argv) {
 
     if (g_benchSeconds > 0)
         return runBenchSwap(only);
+    if (g_explain)
+        return runExplain(only);
 
     int32_t major = 0, minor = 0, patch = 0;
     tesseraGetVersion(&major, &minor, &patch);

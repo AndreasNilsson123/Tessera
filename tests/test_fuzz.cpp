@@ -278,6 +278,70 @@ void fuzzHandlesAndOutputs() {
             }
         }
 
+        // The format entry points (0.16.0): a config of any claimed size (a valid one cut short, or noise),
+        // arrays with any capacity and stride in buffers of exactly that size, and report structs of any
+        // claimed size.
+        {
+            TesseraContextConfig valid = tesseraDefaultContextConfig();
+            valid.api = TESSERA_API_OPENGL;
+            valid.depthBits = static_cast<int32_t>(pick(33));
+            valid.samples = static_cast<int32_t>(pick(5));
+            valid.fallback = pick(2);
+            valid.configIndex = pick(4);
+            valid.relaxFirst[0] = pick(3) == 0 ? pick(70) : (1u << pick(6));
+            const std::size_t cfgSize =
+                pick(4) ? sizeof(TesseraContextConfig)
+                        : 4 + pick(static_cast<uint32_t>(sizeof(TesseraContextConfig)) + 40);
+            Exact cfgBuf = exactBuffer(cfgSize);
+            if (pick(5) != 0) {
+                std::memcpy(cfgBuf.data.get(), &valid, cfgSize < sizeof valid ? cfgSize : sizeof valid);
+                if (cfgSize > sizeof valid)
+                    std::memset(cfgBuf.data.get() + sizeof valid, 0, cfgSize - sizeof valid);
+            }
+            const uint32_t claim = pick(8) == 0 ? pick(4) : static_cast<uint32_t>(cfgSize);
+            std::memcpy(cfgBuf.data.get(), &claim, sizeof claim);
+            const auto* cfgIn = reinterpret_cast<const TesseraContextConfig*>(cfgBuf.data.get());
+
+            const int32_t cap = static_cast<int32_t>(pick(4));
+            const uint32_t stride = pick(3) == 0
+                                        ? 4 + pick(static_cast<uint32_t>(sizeof(TesseraConfigInfo)) + 40)
+                                        : static_cast<uint32_t>(sizeof(TesseraConfigInfo));
+            Exact arr = exactBuffer(static_cast<std::size_t>(cap > 0 ? cap : 1) * stride);
+            std::memcpy(arr.data.get(), &stride, sizeof stride);
+            int32_t count = 99;
+            tesseraEnumerateConfigs(
+                cfgIn, (cap > 0 && pick(8)) ? reinterpret_cast<TesseraConfigInfo*>(arr.data.get()) : nullptr,
+                pick(16) == 0 ? -1 : cap, pick(8) ? &count : nullptr);
+
+            const std::size_t wfSize =
+                pick(4) ? sizeof(TesseraWindowFormat)
+                        : 4 + pick(static_cast<uint32_t>(sizeof(TesseraWindowFormat)) + 40);
+            Exact wf = exactBuffer(wfSize);
+            const uint32_t wfClaim = pick(6) == 0 ? pick(4) : static_cast<uint32_t>(wfSize);
+            std::memcpy(wf.data.get(), &wfClaim, sizeof wfClaim);
+            tesseraChooseWindowFormat(
+                cfgIn, pick(6), pick(8) ? reinterpret_cast<TesseraWindowFormat*>(wf.data.get()) : nullptr);
+
+            const int32_t acap = static_cast<int32_t>(pick(4));
+            const uint32_t astride = pick(3) == 0
+                                         ? 4 + pick(static_cast<uint32_t>(sizeof(TesseraAttempt)) + 40)
+                                         : static_cast<uint32_t>(sizeof(TesseraAttempt));
+            Exact att = exactBuffer(static_cast<std::size_t>(acap > 0 ? acap : 1) * astride);
+            std::memcpy(att.data.get(), &astride, sizeof astride);
+            int32_t acount = 99;
+            tesseraGetAttempts((acap > 0 && pick(8)) ? reinterpret_cast<TesseraAttempt*>(att.data.get())
+                                                     : nullptr,
+                               pick(16) == 0 ? -1 : acap, pick(8) ? &acount : nullptr);
+
+            const std::size_t prSize = pick(4)
+                                           ? sizeof(TesseraProbeReport)
+                                           : 4 + pick(static_cast<uint32_t>(sizeof(TesseraProbeReport)) + 40);
+            Exact pr = exactBuffer(prSize);
+            const uint32_t prClaim = pick(6) == 0 ? pick(4) : static_cast<uint32_t>(prSize);
+            std::memcpy(pr.data.get(), &prClaim, sizeof prClaim);
+            tesseraProbe(cfgIn, reinterpret_cast<TesseraProbeReport*>(pr.data.get()));
+        }
+
         int32_t status = 7;
         const TesseraResult rs = tesseraGetResetStatus(h, pick(8) ? &status : nullptr);
         if (!isReal)

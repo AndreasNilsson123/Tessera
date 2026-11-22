@@ -20,6 +20,13 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME release_check COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/release-check.py)
     # The compatibility-table generator runs on two real tessera-diag outputs (a stored sample per file).
     file(GLOB TESSERA_DIAG_SAMPLES ${PROJECT_SOURCE_DIR}/docs/compat-samples/*.json)
+    # The generated block of docs/compat.md must be what the two current stored runs generate (never hand-edited).
+    add_test(NAME compat_doc COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/compat-from-diag.py
+             ${PROJECT_SOURCE_DIR}/docs/compat-samples/windows-nvidia-rtx3060-0.16.0.json
+             ${PROJECT_SOURCE_DIR}/docs/compat-samples/wsl2-mesa-d3d12-0.16.0.json
+             --label "Windows 11, NVIDIA GeForce RTX 3060 Laptop (driver 546.30)"
+             --label "WSL2 Ubuntu 22.04, Mesa 23.2 over Direct3D 12 (RTX 3060)"
+             --check-doc ${PROJECT_SOURCE_DIR}/docs/compat.md)
     add_test(NAME compat_generator COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/compat-from-diag.py
              ${TESSERA_DIAG_SAMPLES})
 else()
@@ -52,6 +59,18 @@ if(WIN32)
 endif()
 tessera_apply_options(test_core)
 add_test(NAME core COMMAND test_core)
+
+# The framebuffer-format ranking, the relaxed/accelerated facts, the attempt trace and the enumeration entry points (ADR 0019),
+# on a fake backend: white-box like test_core.
+add_executable(test_formats test_formats.cpp $<TARGET_OBJECTS:tessera_core> ${TESSERA_PLATFORM_OBJECTS})
+target_include_directories(test_formats PRIVATE ${PROJECT_SOURCE_DIR}/src ${PROJECT_SOURCE_DIR}/include)
+target_compile_definitions(test_formats PRIVATE TESSERA_STATIC)
+target_link_libraries(test_formats PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+if(WIN32)
+    target_link_libraries(test_formats PRIVATE gdi32 user32)
+endif()
+tessera_apply_options(test_formats)
+add_test(NAME formats COMMAND test_formats)
 
 # Seeded fuzzing of config structs, handles, struct sizes, proc names and version strings (see the file header).
 add_executable(test_fuzz test_fuzz.cpp $<TARGET_OBJECTS:tessera_core> ${TESSERA_PLATFORM_OBJECTS})

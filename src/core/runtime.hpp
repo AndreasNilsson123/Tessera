@@ -64,6 +64,9 @@ class Runtime {
     TesseraResult resizeWindow(TesseraContext handle, int32_t width, int32_t height);
     TesseraResult prewarm(const TesseraContextConfig& config, int32_t count);
     TesseraResult probe(const TesseraContextConfig& config, TesseraProbeReport& report);
+    TesseraResult enumerateConfigs(const TesseraContextConfig& config, std::vector<TesseraConfigInfo>& out);
+    TesseraResult chooseWindowFormat(const TesseraContextConfig& config, uint32_t kind,
+                                     TesseraWindowFormat& out);
     std::size_t pooledContexts() const;
     std::size_t pooledContextsFor(const TesseraContextConfig& config) const;
     TesseraResult topUp(const TesseraContextConfig& config, int32_t target, int32_t& created);

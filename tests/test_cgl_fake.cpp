@@ -303,6 +303,63 @@ static void testPixelFormatNegotiation() {
     noLeaks(__LINE__);
 }
 
+// ABI 0.16.0: CGL cannot list its pixel formats, so the list is what its own choice gives for the request, in
+// the order of the ladder (newest profile first, then what may be given up); configIndex takes the n-th of
+// them.
+static void testEnumerateAndConfigIndex() {
+    TesseraContextConfig msaa = baseConfig();
+    msaa.samples = 64;
+    msaa.fallback = TESSERA_FALLBACK_BEST_EFFORT;
+    int32_t n = -1;
+    EXPECT(tesseraEnumerateConfigs(&msaa, nullptr, 0, &n), TESSERA_SUCCESS);
+    CHECK(n >= 3); // 4, 2, 1 and 0 samples are all formats the "driver" gives
+    std::vector<TesseraConfigInfo> list(static_cast<std::size_t>(n > 0 ? n : 1), tesseraDefaultConfigInfo());
+    int32_t got = 0;
+    EXPECT(tesseraEnumerateConfigs(&msaa, list.data(), n, &got), TESSERA_SUCCESS);
+    CHECK(got == n && list[0].samples == 4 && list[0].relaxed == TESSERA_RELAXED_SAMPLES);
+    CHECK(std::strcmp(list[0].backend, "cgl") == 0 && list[0].index == 1 && list[0].nativeId == 0);
+    for (int32_t i = 1; i < n; ++i)
+        CHECK(list[static_cast<std::size_t>(i)].samples <
+              list[static_cast<std::size_t>(i - 1)].samples); // given up, step by step
+    CHECK(list[static_cast<std::size_t>(n - 1)].samples == 0);
+
+    // The context of the request is the first one; configIndex takes another.
+    TesseraContext ctx = 0;
+    EXPECT(tesseraCreateContext(&msaa, &ctx), TESSERA_SUCCESS);
+    TesseraContextInfo info = tesseraDefaultContextInfo();
+    if (ctx) {
+        EXPECT(tesseraGetContextInfo(ctx, &info), TESSERA_SUCCESS);
+        CHECK(info.samples == list[0].samples && info.relaxed == list[0].relaxed);
+        tesseraDestroyContext(ctx);
+    }
+    TesseraContextConfig second = msaa;
+    second.configIndex = 2;
+    EXPECT(tesseraCreateContext(&second, &ctx), TESSERA_SUCCESS);
+    if (ctx) {
+        info = tesseraDefaultContextInfo();
+        EXPECT(tesseraGetContextInfo(ctx, &info), TESSERA_SUCCESS);
+        CHECK(info.samples == list[1].samples);
+        tesseraDestroyContext(ctx);
+    }
+    TesseraContextConfig beyond = msaa;
+    beyond.configIndex = static_cast<uint32_t>(n) + 1;
+    EXPECT(tesseraCreateContext(&beyond, &ctx), TESSERA_ERROR_NO_MATCHING_CONFIG);
+    CHECK(std::strstr(tesseraGetLastErrorMessage(), "configIndex") != nullptr);
+
+    // Strict: the request itself or nothing.
+    TesseraContextConfig strict = msaa;
+    strict.fallback = TESSERA_FALLBACK_STRICT;
+    EXPECT(tesseraEnumerateConfigs(&strict, nullptr, 0, &n), TESSERA_SUCCESS);
+    CHECK(n == 0);
+    strict.samples = 4;
+    EXPECT(tesseraEnumerateConfigs(&strict, nullptr, 0, &n), TESSERA_SUCCESS);
+    CHECK(n >= 1);
+    // A window format is not something CGL has.
+    TesseraWindowFormat w = tesseraDefaultWindowFormat();
+    EXPECT(tesseraChooseWindowFormat(&strict, TESSERA_WINDOW_X11, &w), TESSERA_ERROR_UNSUPPORTED);
+    noLeaks(__LINE__);
+}
+
 static void testMakeCurrentAndProcs() {
     TesseraContextConfig cfg = baseConfig();
     TesseraContext ctx = 0;
@@ -750,6 +807,7 @@ int main(int argc, char** argv) {
         {"core profiles", testCoreProfiles},
         {"refusals and dropped flags", testRefusals},
         {"pixel format negotiation", testPixelFormatNegotiation},
+        {"formats: enumerate and configIndex", testEnumerateAndConfigIndex},
         {"make current / procs / swap", testMakeCurrentAndProcs},
         {"foreign context untouched", testForeignContextUntouched},
         {"adapters (inventory, selection, report)", testAdapters},

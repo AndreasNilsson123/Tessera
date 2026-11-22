@@ -8,6 +8,10 @@ ContextConfig config = ContextConfig.builder()
         .profile(ContextConfig.Profile.CORE).version(3, 3)      // minimums; the real result is in ctx.info()
         // which GPU: Tessera.enumerateAdapters() lists ids; .adapter(id) asks for one, ctx.info().adapter() says who served
         // after a loss: ctx.lossCause(), ctx.recreate(RecreatePolicy.ANY_HARDWARE); sharing: Tessera.canShare(cfg, parent), ctx.shareGroup()
+        // the format: Tessera.enumerateConfigs(cfg) lists what the driver offers, best first; .configIndex(n) takes one; ctx.info().relaxed() /
+        // .acceleration() say what was given up and who renders; Flags.REQUIRE_ACCELERATED refuses a CPU renderer; .relaxFirst(Relaxed.DEPTH)
+        // says what to give up first; Tessera.chooseWindowFormat(cfg, WindowFormat.X11) names the visual for your own window;
+        // Tessera.attempts() / ProbeReport.attempts() say what was tried when a request fails
         .depthBits(24)
         .build();
 

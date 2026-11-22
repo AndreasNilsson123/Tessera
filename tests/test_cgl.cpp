@@ -18,6 +18,7 @@
 #include <cstdio>
 #include <cstring>
 #include <thread>
+#include <vector>
 
 #include "platform/cgl/cgl_types.hpp"
 
@@ -232,6 +233,87 @@ static void testAdapters() {
     EXPECT(tesseraCreateContext(&none, &ctx), TESSERA_ERROR_NO_MATCHING_CONFIG);
 }
 
+// ABI 0.16.0: the formats the framework gives for a request (CGL cannot list its pixel formats: this is what
+// its own choice yields, in the order of the ladder), configIndex, what was relaxed, who renders, and
+// REQUIRE_ACCELERATED against the real framework.
+static void testFormats() {
+    TesseraContextConfig cfg = baseConfig();
+    cfg.fallback = TESSERA_FALLBACK_BEST_EFFORT;
+    cfg.depthBits = 24;
+    int32_t n = 0;
+    EXPECT(tesseraEnumerateConfigs(&cfg, nullptr, 0, &n), TESSERA_SUCCESS);
+    CHECK(n >= 1);
+    std::vector<TesseraConfigInfo> list(static_cast<std::size_t>(n > 0 ? n : 1), tesseraDefaultConfigInfo());
+    EXPECT(tesseraEnumerateConfigs(&cfg, list.data(), n, &n), TESSERA_SUCCESS);
+    if (n < 1)
+        return;
+    std::printf("  %d format(s); the best: rgba %d%d%d%d d%d s%d x%d, relaxed 0x%x\n", n, list[0].redBits,
+                list[0].greenBits, list[0].blueBits, list[0].alphaBits, list[0].depthBits,
+                list[0].stencilBits, list[0].samples, list[0].relaxed);
+    TesseraContext ctx = 0;
+    EXPECT(tesseraCreateContext(&cfg, &ctx), TESSERA_SUCCESS);
+    TesseraContextInfo info = tesseraDefaultContextInfo();
+    if (ctx) {
+        EXPECT(tesseraGetContextInfo(ctx, &info), TESSERA_SUCCESS);
+        CHECK(info.depthBits == list[0].depthBits && info.samples == list[0].samples &&
+              info.relaxed == list[0].relaxed);
+        CHECK(info.accelerated == TESSERA_ACCEL_HARDWARE || info.accelerated == TESSERA_ACCEL_SOFTWARE);
+        std::printf("  renders on %s\n",
+                    info.accelerated == TESSERA_ACCEL_SOFTWARE ? "software" : "hardware");
+        EXPECT(tesseraDestroyContext(ctx), TESSERA_SUCCESS);
+    }
+    const uint32_t accelerated = info.accelerated;
+    if (n > 1) {
+        TesseraContextConfig second = cfg;
+        second.configIndex = 2;
+        EXPECT(tesseraCreateContext(&second, &ctx), TESSERA_SUCCESS);
+        if (ctx) {
+            TesseraContextInfo i2 = tesseraDefaultContextInfo();
+            EXPECT(tesseraGetContextInfo(ctx, &i2), TESSERA_SUCCESS);
+            CHECK(i2.depthBits == list[1].depthBits && i2.samples == list[1].samples);
+            EXPECT(tesseraDestroyContext(ctx), TESSERA_SUCCESS);
+        }
+    }
+    TesseraContextConfig beyond = cfg;
+    beyond.configIndex = static_cast<uint32_t>(n) + 1;
+    EXPECT(tesseraCreateContext(&beyond, &ctx), TESSERA_ERROR_NO_MATCHING_CONFIG);
+
+    // 64 samples cannot be had: CGL answers with its closest format, which a strict request must not accept,
+    // and a best-effort one reports as relaxed.
+    TesseraContextConfig impossible = cfg;
+    impossible.samples = 64;
+    impossible.fallback = TESSERA_FALLBACK_STRICT;
+    EXPECT(tesseraCreateContext(&impossible, &ctx), TESSERA_ERROR_NO_MATCHING_CONFIG);
+    int32_t strictCount = -1;
+    EXPECT(tesseraEnumerateConfigs(&impossible, nullptr, 0, &strictCount), TESSERA_SUCCESS);
+    CHECK(strictCount == 0);
+    impossible.fallback = TESSERA_FALLBACK_BEST_EFFORT;
+    EXPECT(tesseraCreateContext(&impossible, &ctx), TESSERA_SUCCESS);
+    if (ctx) {
+        TesseraContextInfo i3 = tesseraDefaultContextInfo();
+        EXPECT(tesseraGetContextInfo(ctx, &i3), TESSERA_SUCCESS);
+        CHECK((i3.relaxed & TESSERA_RELAXED_SAMPLES) != 0 && i3.samples < 64);
+        std::printf("  best effort 64 samples: got %d, relaxed 0x%x\n", i3.samples, i3.relaxed);
+        EXPECT(tesseraDestroyContext(ctx), TESSERA_SUCCESS);
+    }
+
+    // REQUIRE_ACCELERATED: served by a GPU, refused on Apple's software renderer (the hosted VMs).
+    TesseraContextConfig need = cfg;
+    need.flags |= TESSERA_FLAG_REQUIRE_ACCELERATED;
+    const TesseraResult r = tesseraCreateContext(&need, &ctx);
+    if (accelerated == TESSERA_ACCEL_SOFTWARE) {
+        CHECK(r == TESSERA_ERROR_NO_MATCHING_CONFIG);
+        std::printf("  require accelerated on the software renderer: refused (%s)\n",
+                    tesseraGetLastErrorMessage());
+    } else {
+        CHECK(r == TESSERA_SUCCESS);
+    }
+    if (ctx)
+        EXPECT(tesseraDestroyContext(ctx), TESSERA_SUCCESS);
+    TesseraWindowFormat w = tesseraDefaultWindowFormat();
+    EXPECT(tesseraChooseWindowFormat(&cfg, TESSERA_WINDOW_X11, &w), TESSERA_ERROR_UNSUPPORTED);
+}
+
 // Sharing explained (ABI 0.15.0): a core context and a legacy one cannot share objects on macOS; the
 // preflight says so first, and agrees with what the create then does.
 static void testShareVerdicts() {
@@ -303,6 +385,7 @@ int main() {
         {"sharing and threads", testSharingAndThreads},
         {"adapters (inventory, selection, report)", testAdapters},
         {"sharing verdicts", testShareVerdicts},
+        {"formats (enumerate, configIndex, relaxed, accelerated)", testFormats},
     };
     for (const Section& sec : sections) {
         std::puts(sec.name);

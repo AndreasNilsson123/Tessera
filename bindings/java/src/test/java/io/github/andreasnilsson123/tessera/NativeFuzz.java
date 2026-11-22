@@ -88,14 +88,14 @@ public final class NativeFuzz {
     /** A plausible config (so creation sometimes succeeds and later calls reach live objects), sometimes corrupted. */
     private int[] config() {
         if (rnd.nextInt(3) == 0) {
-            return ints(30);
+            return ints(35);
         }
-        final int[] c = new int[30];
+        final int[] c = new int[35];
         c[0] = 1;                                // OPENGL
         c[6] = 1;                                // best effort
         c[13] = rnd.nextInt(3) == 0 ? rnd.nextInt(9) : 0;
         if (rnd.nextInt(8) == 0) {
-            c[rnd.nextInt(30)] = anyInt(); // including the bytes of the adapter id: any bytes, printable or not
+            c[rnd.nextInt(35)] = anyInt(); // including the bytes of the adapter id: any bytes, printable or not
         }
         return c;
     }
@@ -153,7 +153,7 @@ public final class NativeFuzz {
 
     private void step() {
         calls++;
-        final int op = rnd.nextInt(27);
+        final int op = rnd.nextInt(28);
         if (!ONLY.isEmpty() && !ONLY.contains(op) && op != 0 && op != 24) { // creation and release always run: later ops need handles
             return;
         }
@@ -277,6 +277,18 @@ public final class NativeFuzz {
                 }
                 break;
             }
+            case 27: { // the format entry points (ABI 0.16.0): hostile capacities, arrays and window kinds
+                final int cap = rnd.nextInt(3) == 0 ? anyInt() : rnd.nextInt(4);
+                api.enumerateConfigs(config(), cap, ints(rnd.nextInt(3) == 0 ? rnd.nextInt(60) : Math.min(Math.max(cap, 0), 8) * 12),
+                        longs(rnd.nextInt(3) == 0 ? rnd.nextInt(5) : Math.min(Math.max(cap, 0), 8)), strings(1), ints(rnd.nextInt(3) == 0 ? 0 : 1));
+                api.chooseWindowFormat(config(), rnd.nextInt(3) == 0 ? anyInt() : 1 + rnd.nextInt(2), ints(rnd.nextInt(3) == 0 ? rnd.nextInt(3) : 2),
+                        longs(rnd.nextInt(3) == 0 ? rnd.nextInt(3) : 2), strings(1));
+                final int acap = rnd.nextInt(3) == 0 ? anyInt() : rnd.nextInt(5);
+                api.attempts(acap, ints(rnd.nextInt(3) == 0 ? rnd.nextInt(30) : Math.min(Math.max(acap, 0), 8) * 5),
+                        longs(rnd.nextInt(3) == 0 ? rnd.nextInt(5) : Math.min(Math.max(acap, 0), 8)),
+                        strings(rnd.nextInt(3) == 0 ? rnd.nextInt(10) : Math.min(Math.max(acap, 0), 8) * 2), ints(rnd.nextInt(3) == 0 ? 0 : 1));
+                break;
+            }
             default: // 24
                 api.makeCurrent(0L); // release whatever this thread holds
                 break;
@@ -292,7 +304,7 @@ public final class NativeFuzz {
         try {
             api = Tessera.apiInitialized();
             final long[] probe = new long[1];
-            final int[] cfg = new int[30];
+            final int[] cfg = new int[35];
             cfg[0] = 1;
             cfg[6] = 1;
             if (api.createContext(cfg, 0L, probe) != 0) {

@@ -177,29 +177,28 @@ one exists, and an entry in `docs/compat.md` for what was actually run. Items ma
 Today: attributes are built per attempt and the first result wins; the relaxation order (samples → sRGB → depth)
 is fixed and only logged.
 
-- [ ] **Deterministic candidate ranking.** Stop trusting driver ordering. Fetch the candidate list per backend
-  (`wglGetPixelFormatAttribivARB` loop, `glXGetFBConfigs`, `eglGetConfigs`, CGL pixel-format enumeration) and rank
-  in one shared function: no missing required attribute, then smallest excess in colour/depth/stencil, exact sample
-  count over larger, no config caveat (EGL `SLOW`/`NON_CONFORMANT`), native-visual-matching on GLX. Tested with a
-  fake driver that returns the same set in shuffled and adversarial orders (result must not change).
-- [ ] **Say what was relaxed.** Replace the log-only message with data: `TesseraContextInfo.relaxed` bitmask
-  (samples, sRGB, depth, stencil, alpha, version, flags). Strict mode never sets it; best-effort always reports it.
-  **ABI**
-- [ ] **Relaxation priority.** Let the caller say what may be given up first (a small ordered list in the config,
-  default = today's order) so a request that cares about depth more than MSAA can say so. **ABI**
-- [ ] **Hardware vs. software awareness.** Classify what we got (WGL generic-format flag / GDI renderer, EGL caveat
-  and renderer string, `llvmpipe`/`WARP`/`Basic Render` identities) into `TesseraContextInfo.accelerated`, and add a
-  `TESSERA_FLAG_REQUIRE_ACCELERATED` request that fails with `NO_MATCHING_CONFIG` instead of returning GL 1.1 or a
-  software rasteriser. (CI already hit "GDI Generic GL 1.1 returned to a request that wanted more"; this makes the
-  distinction a first-class result instead of a version check.) **ABI**
-- [ ] **Enumerate before you choose.** `tesseraEnumerateConfigs(config, out[], capacity, &count)`: the formats the
-  driver offers that satisfy a request, with their bits/samples/sRGB/float/caveat, no context created. A
-  `configIndex` in the (reserved) config space then selects one. `tesseraProbe` is rebuilt on top of it. **ABI**
-- [ ] **Window-format handoff.** Attach currently *adopts* whatever format the host's window already has, or sets
-  one only with `ALLOW_PIXEL_FORMAT`. Add the other direction: `tesseraChooseWindowFormat(config, …)` returns the
-  native id the host must create its window with (WGL pixel-format index, X visual id + depth, EGL native visual
-  id), so a toolkit can build the right window first and attach strictly. Tested with a window created by an
-  unrelated library from the returned id. **ABI**
+- [x] **Deterministic candidate ranking** (chunk 11, ABI 0.16.0, ADR 0019). One shared function (`format_rank.hpp`) ranks the
+  formats each backend lists (WGL: every pixel format by ARB attribute query, or GDI without it; GLX: every FBConfig; EGL: every config):
+  no missing requirement, then caveats, smallest excess, exact samples over larger, a native visual, lowest id. Tested against
+  reversed, adversarial and 200 shuffled orders (`test_formats`) and against the three real drivers (`formatsExplained`: the first
+  format of the list is the one a create takes). **CGL has no enumeration call**: it keeps its ladder (same priority list) and lists
+  what the ladder yields; verified on the fake framework and the hosted macOS VM. Deviation: caveats rank before the excess.
+- [x] **Say what was relaxed**: `TesseraContextInfo.relaxed` (samples, sRGB, depth, stencil, alpha, colour, version, flags), computed in
+  one place from the request and what the driver reports; strict contexts report 0 (checked on every real backend), best effort
+  reports what it gave up (64 samples: samples, on all three real drivers). **ABI** (took the info's reserved bytes, size unchanged)
+- [x] **Relaxation priority**: `TesseraContextConfig::relaxFirst` (up to four categories, most expendable first; default samples, sRGB,
+  depth, stencil; alpha and colour only when listed). Tested on the ranking (the same two formats give opposite winners) and on the CGL
+  ladder. **Not verified on a real driver where the two categories conflict**: NVIDIA and Mesa serve every combination tried.
+- [x] **Hardware vs. software awareness**: `TesseraContextInfo.accelerated` and `TESSERA_FLAG_REQUIRE_ACCELERATED` (checked on the
+  context that was made; falls through to the next backend). Verified: served on all three real drivers, refused with the renderer's
+  name on a fake CPU backend and through the probe. **Not yet seen refusing a real CPU renderer**: the hosted runners (GDI Generic,
+  Apple Software Renderer) do that in CI. **ABI**
+- [x] **Enumerate before you choose**: `tesseraEnumerateConfigs` (WGL 160 formats for depth 24, Mesa GLX 136, EGL 32 on this machine)
+  and `configIndex` (a context made with index 2 reports that format's id, on all three real backends, and on the CGL fake). **Not done
+  as written**: `tesseraProbe` was not rebuilt on top of it (a probe must really create; the create uses the same ranking). **ABI**
+- [x] **Window-format handoff**: `tesseraChooseWindowFormat` for Win32 (pixel format index), and X11 on GLX and on EGL (visual id and
+  depth). Tested with windows built by hand from the returned number (plain Win32 calls; raw libX11 `XCreateWindow`) and attached strictly:
+  same format id, nothing relaxed, the window's format untouched. **Not offered**: Wayland, ANGLE `HWND` (any format works), macOS. **ABI**
 
 Exit: ranking is order-independent under the shuffle test; every relaxation appears in `info.relaxed`; a host can
 choose a format, create its own window with it, and attach under STRICT with no pixel-format mutation.
@@ -310,14 +309,17 @@ vendor-name `if` remains in backend code outside the table.
 
 ### 12.8 Explaining a failed selection
 
-- [ ] **Attempt trace.** `TesseraProbeReport` and the thread-local message currently carry only the last failure.
-  Record every attempt (version rung, relaxation step, config id, driver error) in an ordered list and return it
-  from probe; log it at DEBUG on any failed create. **ABI**
-- [ ] **`tessera-diag` explains, not just reports:** for a failing request, print the first rung that failed and
-  the smallest change to the request that succeeds ("drop sRGB", "lower to 4.3"), computed by the same ranking and
-  ladder code (never a second implementation).
-- [ ] **Compat table from data.** Generate the per-driver table in `docs/compat.md` from `tessera-diag` JSON
-  output instead of by hand, so what is claimed equals what was run.
+- [x] **Attempt trace** (chunk 11, ABI 0.16.0): `tesseraGetAttempts` (the calling thread's last create, probe, attach, enumeration or
+  window-format call; 64 steps), `TesseraProbeReport.attempts`, and a DEBUG log of the trace on any failed create. Steps: formats tried
+  (with the shortfall: "no format has 64 samples (the most is 16)"), version rungs with the driver's refusal, window surfaces, backends
+  that declined. Tested on a fake backend (order, stride, bounds, thread isolation, old struct sizes) and on the real drivers.
+- [x] **`tessera-diag --explain SPEC`**: prints the request, the result, the attempt trace and the smallest change that works (each edit
+  alone, or together when no single one is enough). Every trial is a real `tesseraProbe`, so the ranking and the version ladder are the
+  library's. Seen here: 64 samples -> "lower the samples to 16" and "allow best effort"; depth 32 -> "lower the depth buffer to 16 bits".
+  Text and JSON; ctest `diag_explain`, `diag_explain_usage`.
+- [x] **Compat table from data**: `compat-from-diag.py --embed/--check-doc`; the generated block of `docs/compat.md` (two machines) is
+  checked against the stored `tessera-diag --json` runs by ctest `compat_doc`. The hand-written rows (hosted runners, macOS) remain: they
+  have no stored run.
 
 ### Suggested order
 
@@ -390,6 +392,8 @@ Needs: the owner for the decisions; the tooling needs nothing.
 ### Chunk 9 - Hosts and GPUs (12.4 and 12.5) - DONE except real targeting on Windows (see the two sections above)
 
 ### Chunk 10 - Loss and sharing (12.6 and 12.7) - DONE except the real reset test (see the two sections above)
+
+### Chunk 11 - Choosing the format and explaining a failure (12.1 and 12.8) - DONE (see the two sections above; ADR 0019)
 
 ### Chunk 7 - Software/headless fallback and ANGLE/Mesa - DONE on the recommendation of `docs/decisions-1.0.md` item 3 (system only for 1.0; the owner has not recorded the decision)
 Needs: the 10.5 decision "do we ship Mesa/ANGLE?" (**started on the owner's go-ahead; it assumes "no bundled binaries in the release", the reversible choice**), an ANGLE build to test against.

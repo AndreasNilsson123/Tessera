@@ -36,6 +36,8 @@ static int g_failures = 0;
         }                                                                                                    \
     } while (0)
 
+#include "window_format_x11.hpp"
+
 namespace {
 
 using GlClearColor = void (*)(float, float, float, float);
@@ -201,6 +203,15 @@ int runX11() {
         }
         if (explicitConnection)
             close(explicitConnection);
+    }
+    // The other direction (ABI 0.16.0): the host builds its window from the format Tessera names, attaches
+    // strictly.
+    {
+        TesseraContextConfig want = windowConfig();
+        want.depthBits = 24;
+        want.stencilBits = 8;
+        const int handoff = x11handoff::run(want, "egl");
+        CHECK(handoff == 0 || handoff == 77);
     }
     // A window id that is not a window: refused, never a crash.
     w.window = 0x7ffffff0ul;

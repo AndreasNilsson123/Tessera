@@ -12,8 +12,10 @@
 #include "core/boundary.hpp"
 #include "core/library.hpp"
 #include "core/log.hpp"
+#include "core/trace.hpp"
 #include "platform/common/arb_context.hpp"
 #include "platform/common/create_errors.hpp"
+#include "platform/common/format_rank.hpp"
 #include "platform/common/gl_query.hpp"
 
 namespace tessera::cgl {
@@ -261,6 +263,82 @@ std::vector<PixelFormatAttribute> pixelFormatAttribs(const TesseraContextConfig&
     return v;
 }
 
+PixelFormatInfo describePixelFormat(const CglApi& api, CGLPixelFormatObj pf);
+
+/* A pixel format the framework gave for a request, with what it gives up against it. */
+struct CglFormat {
+    CGLPixelFormatObj pf = nullptr; // owned by the list; released by whoever keeps the list
+    PixelFormatInfo info;
+    int32_t profile = kProfileLegacy;
+    uint32_t relaxed = 0;
+};
+
+bool sameFormat(const CglFormat& a, const CglFormat& b) {
+    return a.profile == b.profile && a.info.colorSize == b.info.colorSize &&
+           a.info.alphaSize == b.info.alphaSize && a.info.depthSize == b.info.depthSize &&
+           a.info.stencilSize == b.info.stencilSize && a.info.samples == b.info.samples &&
+           a.info.doubleBuffer == b.info.doubleBuffer && a.info.stereo == b.info.stereo &&
+           a.info.colorFloat == b.info.colorFloat && a.info.rendererId == b.info.rendererId;
+}
+
+/*
+ * The distinct pixel formats the framework chooses for a request, in the order of the choice ladder (newest
+ * profile first; within it the request, then what may be given up, last; a format that only exists on an
+ * offline GPU after the online ones, because allowing offline renderers can wake a discrete GPU). Stops after
+ * `stopAt` formats (0 = all). With keepObjects the pixel format objects stay open for the caller to release.
+ */
+void listCglFormats(const CglApi& api, const TesseraContextConfig& c, const CglPlan& plan,
+                    int32_t wantedRenderer, std::size_t stopAt, bool keepObjects, std::vector<CglFormat>& out,
+                    CGLError& lastError) {
+    const bool strict = c.fallback == TESSERA_FALLBACK_STRICT;
+    const FormatWish wish = makeWish(c, plan.samples, false, false);
+    for (int32_t profile : plan.profiles) {
+        for (const FormatAttempt& attempt : formatAttempts(plan.samples, false, strict, wish.giveUp)) {
+            for (int offline = 0; offline < 2; ++offline) {
+                const std::vector<PixelFormatAttribute> attribs =
+                    pixelFormatAttribs(c, profile, attempt, plan.floatColor, offline != 0, wantedRenderer);
+                GLint count = 0;
+                CGLPixelFormatObj candidate = nullptr;
+                const CGLError e = api.fn.CGLChoosePixelFormat(attribs.data(), &candidate, &count);
+                if (e != kNoError) {
+                    lastError = e;
+                    continue;
+                }
+                if (!candidate || count <= 0)
+                    continue;
+                CglFormat f;
+                f.pf = candidate;
+                f.profile = profile;
+                f.info = describePixelFormat(api, candidate);
+                // CGLChoosePixelFormat hands back the closest format instead of failing, so what a format
+                // gives up is measured on the format, not taken from the attempt that found it.
+                if (f.info.samples < plan.samples)
+                    f.relaxed |= TESSERA_RELAXED_SAMPLES;
+                if (f.info.depthSize < c.depthBits)
+                    f.relaxed |= TESSERA_RELAXED_DEPTH;
+                if (f.info.stencilSize < c.stencilBits)
+                    f.relaxed |= TESSERA_RELAXED_STENCIL;
+                if (f.info.alphaSize < c.alphaBits)
+                    f.relaxed |= TESSERA_RELAXED_ALPHA;
+                bool duplicate = strict && f.relaxed != 0; // a strict request lists only formats that meet it
+                if (!duplicate)
+                    for (const CglFormat& have : out)
+                        duplicate = duplicate || sameFormat(have, f);
+                if (duplicate || !keepObjects) {
+                    api.fn.CGLReleasePixelFormat(candidate);
+                    f.pf = nullptr;
+                }
+                if (!duplicate)
+                    out.push_back(f);
+                if (stopAt != 0 && out.size() >= stopAt)
+                    return;
+                if (!duplicate)
+                    break; // an online format of this attempt: the offline variant would be the same format
+            }
+        }
+    }
+}
+
 PixelFormatInfo describePixelFormat(const CglApi& api, CGLPixelFormatObj pf) {
     auto get = [&](PixelFormatAttribute attr) {
         GLint value = 0;
@@ -370,6 +448,46 @@ class CglBackend final : public Backend {
         api->fn.CGLDestroyRendererInfo(info);
     }
 
+    /* CGL cannot list its pixel formats: these are the ones its own choice gives for the request, in the
+     * order of the ladder (docs/adr/0019). nativeId is 0 (the framework has no number for a format). */
+    TesseraResult enumerateConfigs(const TesseraContextConfig& c,
+                                   std::vector<TesseraConfigInfo>& out) override {
+        const CglApi* apiPtr = cglApi();
+        if (!apiPtr)
+            return fail(TESSERA_ERROR_UNSUPPORTED, "OpenGL.framework (CGL) is not available");
+        int32_t wantedRenderer = 0;
+        if (c.adapter[0] != '\0' && !parseRendererId(c.adapter, wantedRenderer))
+            return TESSERA_ERROR_UNSUPPORTED;
+        CglPlan plan;
+        if (TesseraResult r = planCgl(c, nullptr, plan); r != TESSERA_SUCCESS)
+            return r == TESSERA_ERROR_NO_MATCHING_CONFIG ? TESSERA_SUCCESS : r;
+        std::vector<CglFormat> found;
+        CGLError lastError = kNoError;
+        listCglFormats(*apiPtr, c, plan, wantedRenderer, 0, false, found, lastError);
+        for (const CglFormat& f : found) {
+            TesseraConfigInfo info = tesseraDefaultConfigInfo();
+            int rgb = f.info.colorSize;
+            if (f.info.alphaSize > 0 && f.info.colorSize > f.info.alphaSize &&
+                (f.info.colorSize - f.info.alphaSize) % 3 == 0 && (f.info.colorSize - f.info.alphaSize) >= 15)
+                rgb = f.info.colorSize - f.info.alphaSize;
+            info.redBits = info.greenBits = info.blueBits = rgb / 3;
+            info.alphaBits = f.info.alphaSize;
+            info.depthBits = f.info.depthSize;
+            info.stencilBits = f.info.stencilSize;
+            info.samples = f.info.samples;
+            info.flags = (f.info.doubleBuffer ? TESSERA_FLAG_DOUBLE_BUFFER : 0u) |
+                         (f.info.stereo ? TESSERA_FLAG_STEREO : 0u) |
+                         (f.info.colorFloat ? TESSERA_FLAG_FLOAT_COLOR : 0u);
+            if (isAppleCpuRenderer(f.info.rendererId)) {
+                info.caveats |= TESSERA_CAVEAT_SOFTWARE;
+                info.accelerated = TESSERA_ACCEL_SOFTWARE;
+            }
+            info.relaxed = f.relaxed;
+            out.push_back(info);
+        }
+        return TESSERA_SUCCESS;
+    }
+
     TesseraResult createContext(const TesseraContextConfig& c,
                                 const std::shared_ptr<ContextObject>& shareWith,
                                 std::shared_ptr<ContextObject>& out) override {
@@ -401,50 +519,45 @@ class CglBackend final : public Backend {
         if (TesseraResult r = planCgl(c, parent.get(), plan); r != TESSERA_SUCCESS)
             return r;
 
-        // Newest profile first; within it the usual relaxation ladder. A format that only exists on an
-        // offline (not currently display-driving) GPU is tried last, because allowing offline renderers can
-        // wake a discrete GPU.
+        // The formats the framework gives for this request, best first (CGL cannot list its formats, so
+        // "best" is the order of the choice ladder: newest profile, then what may be given up, last).
+        // TesseraContextConfig::configIndex takes the n-th distinct one.
+        const bool strict = c.fallback == TESSERA_FALLBACK_STRICT;
+        const std::size_t wanted = c.configIndex != 0 ? c.configIndex : 1;
+        std::vector<CglFormat> found;
+        CGLError lastError = kNoError;
+        listCglFormats(api, c, plan, wantedRenderer, wanted, true, found, lastError);
         CGLPixelFormatObj pf = nullptr;
         int32_t chosenProfile = kProfileLegacy;
-        CGLError lastError = kNoError;
-        const bool strict = c.fallback == TESSERA_FALLBACK_STRICT;
         bool relaxedLogged = false;
-        for (int32_t profile : plan.profiles) {
-            for (const FormatAttempt& attempt : formatAttempts(plan.samples, false, strict)) {
-                for (int offline = 0; offline < 2 && !pf; ++offline) {
-                    const std::vector<PixelFormatAttribute> attribs = pixelFormatAttribs(
-                        c, profile, attempt, plan.floatColor, offline != 0, wantedRenderer);
-                    GLint count = 0;
-                    CGLPixelFormatObj candidate = nullptr;
-                    const CGLError e = api.fn.CGLChoosePixelFormat(attribs.data(), &candidate, &count);
-                    if (e == kNoError && candidate && count > 0) {
-                        pf = candidate;
-                        chosenProfile = profile;
-                        if (attempt.samples != plan.samples || attempt.relaxDepth) {
-                            relaxedLogged = true;
-                            logf(TESSERA_LOG_INFO,
-                                 "CGL: pixel format relaxed (samples %d->%d, depth relaxed %d)", c.samples,
-                                 attempt.samples, attempt.relaxDepth);
-                        }
-                    } else if (e != kNoError) {
-                        lastError = e;
-                    }
-                }
-                if (pf)
-                    break;
+        if (found.size() >= wanted) {
+            CglFormat& chosen = found[wanted - 1];
+            pf = chosen.pf;
+            chosen.pf = nullptr;
+            chosenProfile = chosen.profile;
+            traceConfig(TESSERA_SUCCESS, 0, chosen.relaxed, "");
+            if (chosen.relaxed) {
+                relaxedLogged = true;
+                logf(TESSERA_LOG_INFO, "CGL: pixel format relaxed (gives up 0x%x of the request)",
+                     chosen.relaxed);
             }
-            if (pf)
-                break;
         }
+        for (CglFormat& f : found)
+            if (f.pf)
+                api.fn.CGLReleasePixelFormat(f.pf);
         if (!pf) {
+            const std::string why =
+                c.configIndex != 0 && !found.empty()
+                    ? "configIndex is beyond the pixel formats the framework offers for this request"
+                    : (lastError == kNoError
+                           ? std::string("no CGL pixel format matches the requested configuration")
+                           : cglErrorText(api, "no CGL pixel format matches the requested configuration",
+                                          lastError));
+            traceConfig(TESSERA_ERROR_NO_MATCHING_CONFIG, 0, 0, why);
             if (lastError == kBadAlloc)
                 return fail(TESSERA_ERROR_OUT_OF_MEMORY,
                             cglErrorText(api, "CGLChoosePixelFormat failed", lastError));
-            return fail(TESSERA_ERROR_NO_MATCHING_CONFIG,
-                        lastError == kNoError
-                            ? std::string("no CGL pixel format matches the requested configuration")
-                            : cglErrorText(api, "no CGL pixel format matches the requested configuration",
-                                           lastError));
+            return fail(TESSERA_ERROR_NO_MATCHING_CONFIG, why);
         }
 
         auto ctx = std::make_shared<CglContext>(api); // RAII: any failure below cleans up through ~CglContext

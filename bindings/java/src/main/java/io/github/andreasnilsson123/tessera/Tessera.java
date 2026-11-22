@@ -165,16 +165,82 @@ public final class Tessera {
             throw new IllegalArgumentException("a probe cannot share objects with a context");
         }
         final NativeApi api = apiInitialized();
-        final int[] ints = new int[15];
+        final int[] ints = new int[18];
         final String[] strings = new String[6];
         final int code = api.probe(config.toNative(), ints, strings);
+        final java.util.List<Attempt> trace = readAttempts(api); // the probe's own, on this thread
         if (strings[3] == null) {
             check(api, code); // rejected before the probe ran
             throw new IllegalStateException("probe returned without a report");
         }
         final Result result = Result.of(code);
         final ContextInfo info = result == Result.SUCCESS ? new ContextInfo(ints, new String[] {strings[0], strings[1], strings[2], strings[5]}) : null;
-        return new ProbeReport(result, info, strings[3], strings[4]);
+        return new ProbeReport(result, info, strings[3], strings[4], trace);
+    }
+
+    /**
+     * The framebuffer formats the first backend that can serve {@code config} offers for it, best first, with what each would give up
+     * ({@link ConfigInfo#relaxed()}); no context is created for you (ABI 0.16.0). A strict request lists only the formats that meet it
+     * completely; a best-effort one also lists those that meet the part it may give up. {@link ContextConfig.Builder#configIndex(int)}
+     * takes a position of this list.
+     */
+    public static java.util.List<ConfigInfo> enumerateConfigs(ContextConfig config) {
+        Objects.requireNonNull(config, "config");
+        final NativeApi api = apiInitialized();
+        final int[] count = new int[1];
+        check(api, api.enumerateConfigs(config.toNative(), 0, null, null, new String[1], count));
+        final int capacity = count[0];
+        final int[] ints = new int[Math.max(capacity, 1) * 12];
+        final long[] ids = new long[Math.max(capacity, 1)];
+        final String[] backend = new String[1];
+        check(api, api.enumerateConfigs(config.toNative(), capacity, ints, ids, backend, count));
+        final java.util.List<ConfigInfo> out = new java.util.ArrayList<>();
+        for (int i = 0; i < Math.min(capacity, count[0]); i++) {
+            out.add(new ConfigInfo(ints, i * 12, ids[i], backend[0]));
+        }
+        return java.util.Collections.unmodifiableList(out);
+    }
+
+    /**
+     * The window format a host must give its own window ({@link WindowFormat#WIN32} or {@link WindowFormat#X11}) so that Tessera can
+     * attach to it strictly, without touching the window's format (ABI 0.16.0). {@link Result#UNSUPPORTED} for other kinds or where the
+     * backend has none to hand out.
+     */
+    public static WindowFormat chooseWindowFormat(ContextConfig config, int windowKind) {
+        Objects.requireNonNull(config, "config");
+        final NativeApi api = apiInitialized();
+        final int[] ints = new int[2];
+        final long[] ids = new long[2];
+        final String[] backend = new String[1];
+        check(api, api.chooseWindowFormat(config.toNative(), windowKind, ints, ids, backend));
+        return new WindowFormat(windowKind, ints, ids, backend[0]);
+    }
+
+    /**
+     * What the calling thread's last create, probe, attach, {@link #enumerateConfigs} or {@link #chooseWindowFormat} tried, in order (ABI
+     * 0.16.0; at most 64 steps). Read it right after a failure on the same thread.
+     */
+    public static java.util.List<Attempt> attempts() {
+        return readAttempts(apiInitialized());
+    }
+
+    private static java.util.List<Attempt> readAttempts(NativeApi api) {
+        final int[] count = new int[1];
+        if (api.attempts(0, null, null, null, count) != 0 || count[0] <= 0) {
+            return java.util.Collections.emptyList();
+        }
+        final int capacity = count[0];
+        final int[] ints = new int[capacity * 5];
+        final long[] ids = new long[capacity];
+        final String[] texts = new String[capacity * 2];
+        if (api.attempts(capacity, ints, ids, texts, count) != 0) {
+            return java.util.Collections.emptyList();
+        }
+        final java.util.List<Attempt> out = new java.util.ArrayList<>();
+        for (int i = 0; i < Math.min(capacity, count[0]); i++) {
+            out.add(new Attempt(ints, i * 5, ids[i], texts[2 * i], texts[2 * i + 1]));
+        }
+        return java.util.Collections.unmodifiableList(out);
     }
 
     /**

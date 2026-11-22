@@ -12,8 +12,11 @@
 #include "boundary.hpp"
 #include "config.hpp"
 #include "log.hpp"
+#include "platform/common/format_rank.hpp"
+#include "platform/common/software_renderer.hpp"
 #include "platform/common/version_negotiation.hpp"
 #include "thread_affinity.hpp"
+#include "trace.hpp"
 
 namespace tessera {
 
@@ -36,6 +39,47 @@ struct ThreadExitGuard {
     }
 };
 thread_local ThreadExitGuard t_exitGuard;
+
+/* Hardware or CPU, from what the driver says it is (TesseraContextInfo::accelerated). Known CPU renderers are
+ * recognised by name; anything else with a renderer string is taken to be a GPU. */
+uint32_t accelerationOf(const TesseraContextInfo& i) noexcept {
+    if ((i.adapterClass & TESSERA_ADAPTER_SOFTWARE) || isCpuRenderer(i.renderer))
+        return TESSERA_ACCEL_SOFTWARE;
+    return i.renderer[0] == '\0' ? TESSERA_ACCEL_UNKNOWN : TESSERA_ACCEL_HARDWARE;
+}
+
+/* The two facts computed from the request and the driver's answer, in one place for every backend. */
+void finishInfo(const TesseraContextConfig& request, TesseraContextInfo& info) noexcept {
+    info.relaxed = static_cast<uint16_t>(relaxedFrom(request, info));
+    info.accelerated = static_cast<uint8_t>(accelerationOf(info));
+}
+
+/* TESSERA_FLAG_REQUIRE_ACCELERATED: true (with the reason) when `object` runs on the CPU. */
+bool softwareRejected(const TesseraContextConfig& config, const char* backendName,
+                      const ContextObject& object, std::string& why) {
+    if (!(config.flags & TESSERA_FLAG_REQUIRE_ACCELERATED))
+        return false;
+    TesseraContextInfo info = tesseraDefaultContextInfo();
+    if (object.describe(info) != TESSERA_SUCCESS || accelerationOf(info) != TESSERA_ACCEL_SOFTWARE)
+        return false;
+    why = std::string("TESSERA_FLAG_REQUIRE_ACCELERATED: the ") + backendName +
+          " backend returned a software renderer (" + info.renderer + ")";
+    return true;
+}
+
+/* A failed create logs what it tried, at DEBUG, once (the trace is also there for tesseraGetAttempts). */
+void logTrace(const char* what) {
+    const int n = traceCount();
+    if (n == 0)
+        return;
+    std::vector<TesseraAttempt> steps(static_cast<std::size_t>(n));
+    traceCopy(steps.data(), n);
+    logf(TESSERA_LOG_DEBUG, "%s failed after %d step(s):", what, n);
+    for (const TesseraAttempt& a : steps)
+        logf(TESSERA_LOG_DEBUG, "  [%s] kind %u result %d id %llu relaxed 0x%x v%d.%d: %s", a.backend, a.kind,
+             a.result, static_cast<unsigned long long>(a.configId), a.relaxed, a.versionMajor, a.versionMinor,
+             a.detail);
+}
 } // namespace
 
 // ---- pending destruction ("zombies") ---------------------------------------------------------------
@@ -306,15 +350,28 @@ TesseraResult Runtime::createNative(const TesseraContextConfig& config,
     TesseraResult result = TESSERA_ERROR_UNSUPPORTED;
     created.reset();
     const bool adapter = namesAGpu(config);
+    std::string rejection; // a context that was made but runs on the CPU although a GPU was required
     for (const auto& backend : backends) {
         if (adapter && !backend->supportsAdapterSelection(config))
             continue; // never serve a GPU request from a backend that cannot honour it
+        traceBackend(backend->name());
         result = attempt(*backend, share, created);
-        if (result == TESSERA_SUCCESS && created)
+        if (result == TESSERA_SUCCESS && created) {
             created->backendName = backend->name(); // a literal: lives as long as the program
+            if (softwareRejected(config, backend->name(), *created, rejection)) {
+                traceAdd(TESSERA_ATTEMPT_BACKEND, TESSERA_ERROR_NO_MATCHING_CONFIG, 0, 0, 0, 0, rejection);
+                created.reset(); // destroyed here; another backend may have a GPU
+                result = TESSERA_ERROR_NO_MATCHING_CONFIG;
+                continue;
+            }
+        }
+        if (result != TESSERA_SUCCESS)
+            traceAdd(TESSERA_ATTEMPT_BACKEND, result, 0, 0, 0, 0, tesseraGetLastErrorMessage());
         if (result != TESSERA_ERROR_UNSUPPORTED)
             break;
     }
+    if (!rejection.empty() && result != TESSERA_SUCCESS)
+        return fail(TESSERA_ERROR_NO_MATCHING_CONFIG, rejection);
     if (adapter && result == TESSERA_ERROR_UNSUPPORTED && !created)
         return fail(
             TESSERA_ERROR_UNSUPPORTED,
@@ -395,6 +452,7 @@ std::size_t Runtime::pooledContexts() const {
 TesseraResult Runtime::createWith(const TesseraContextConfig& config, bool usePool, const Attempt& attempt,
                                   TesseraContext& out) {
     out = TESSERA_NULL_HANDLE;
+    traceBegin();
     if (!contexts_.isOpen())
         return fail(TESSERA_ERROR_NOT_INITIALIZED, "tesseraInit has not been called");
 
@@ -414,8 +472,12 @@ TesseraResult Runtime::createWith(const TesseraContextConfig& config, bool usePo
     if (usePool && !share)
         created = takeFromPool(config);
     if (!created) {
-        if (TesseraResult r = createNative(config, share, attempt, created); r != TESSERA_SUCCESS)
+        if (TesseraResult r = createNative(config, share, attempt, created); r != TESSERA_SUCCESS) {
+            const std::string message = tesseraGetLastErrorMessage(); // logging must not replace it
+            logTrace("creating a context");
+            setLastError(message);
             return r;
+        }
     }
     return registerContext(config, share, created, out);
 }
@@ -513,6 +575,7 @@ TesseraResult Runtime::prewarm(const TesseraContextConfig& config, int32_t count
 
 TesseraResult Runtime::probe(const TesseraContextConfig& config, TesseraProbeReport& report) {
     report.result = TESSERA_SUCCESS;
+    traceBegin();
     if (!contexts_.isOpen()) {
         report.result = fail(TESSERA_ERROR_NOT_INITIALIZED, "tesseraInit has not been called");
         std::snprintf(report.message, sizeof report.message, "%s", tesseraGetLastErrorMessage());
@@ -531,15 +594,28 @@ TesseraResult Runtime::probe(const TesseraContextConfig& config, TesseraProbeRep
     TesseraResult result = TESSERA_ERROR_UNSUPPORTED;
     std::shared_ptr<ContextObject> created;
     const bool adapter = namesAGpu(config);
+    std::string rejection;
     for (const auto& backend : backends) {
         if (adapter && !backend->supportsAdapterSelection(config))
             continue;
         std::snprintf(report.backend, sizeof report.backend, "%s", backend->name());
+        traceBackend(backend->name());
         created.reset();
         result = backend->createContext(config, nullptr, created);
+        if (result == TESSERA_SUCCESS && created &&
+            softwareRejected(config, backend->name(), *created, rejection)) {
+            traceAdd(TESSERA_ATTEMPT_BACKEND, TESSERA_ERROR_NO_MATCHING_CONFIG, 0, 0, 0, 0, rejection);
+            created.reset();
+            result = TESSERA_ERROR_NO_MATCHING_CONFIG;
+            continue;
+        }
+        if (result != TESSERA_SUCCESS)
+            traceAdd(TESSERA_ATTEMPT_BACKEND, result, 0, 0, 0, 0, tesseraGetLastErrorMessage());
         if (result != TESSERA_ERROR_UNSUPPORTED)
             break;
     }
+    if (!rejection.empty() && result != TESSERA_SUCCESS)
+        result = fail(TESSERA_ERROR_NO_MATCHING_CONFIG, rejection);
     if (result == TESSERA_SUCCESS && !created)
         result = fail(TESSERA_ERROR_UNKNOWN, "backend reported success without a context");
     if (result == TESSERA_SUCCESS) {
@@ -547,11 +623,14 @@ TesseraResult Runtime::probe(const TesseraContextConfig& config, TesseraProbeRep
         std::memset(&info, 0, sizeof info);
         info.structSize = static_cast<uint32_t>(sizeof info);
         result = created->describe(info);
-        if (result == TESSERA_SUCCESS)
+        if (result == TESSERA_SUCCESS) {
+            finishInfo(config, info);
             report.info = info;
+        }
     }
     created.reset(); // native teardown happens here, on this thread, while nothing of ours is current
     report.result = result;
+    report.attemptCount = static_cast<int32_t>(traceCopy(report.attempts, TESSERA_PROBE_ATTEMPTS));
     if (result == TESSERA_SUCCESS)
         report.message[0] = '\0';
     else if (backends.empty())
@@ -613,7 +692,86 @@ TesseraResult Runtime::describeContext(TesseraContext handle, TesseraContextInfo
     std::shared_ptr<ContextObject> object = contexts_.get(handle);
     if (!object)
         return fail(TESSERA_ERROR_INVALID_HANDLE, "not a live context handle");
-    return object->describe(out);
+    const TesseraResult r = object->describe(out);
+    if (r == TESSERA_SUCCESS)
+        finishInfo(object->request, out);
+    return r;
+}
+
+TesseraResult Runtime::enumerateConfigs(const TesseraContextConfig& config,
+                                        std::vector<TesseraConfigInfo>& out) {
+    traceBegin();
+    out.clear();
+    if (!contexts_.isOpen())
+        return fail(TESSERA_ERROR_NOT_INITIALIZED, "tesseraInit has not been called");
+    std::vector<std::shared_ptr<Backend>> backends;
+    {
+        std::lock_guard<std::mutex> lock(lifecycle_);
+        backends = backends_;
+    }
+    TesseraResult result = TESSERA_ERROR_UNSUPPORTED;
+    const bool adapter = namesAGpu(config);
+    for (const auto& backend : backends) {
+        if (adapter && !backend->supportsAdapterSelection(config))
+            continue;
+        traceBackend(backend->name());
+        out.clear();
+        result = backend->enumerateConfigs(config, out);
+        if (result == TESSERA_SUCCESS) {
+            uint32_t index = 1;
+            for (TesseraConfigInfo& c : out) {
+                c.index = index++;
+                std::snprintf(c.backend, sizeof c.backend, "%s", backend->name());
+            }
+            return TESSERA_SUCCESS;
+        }
+        traceAdd(TESSERA_ATTEMPT_BACKEND, result, 0, 0, 0, 0, tesseraGetLastErrorMessage());
+        if (result != TESSERA_ERROR_UNSUPPORTED)
+            break;
+    }
+    out.clear();
+    if (result == TESSERA_ERROR_UNSUPPORTED)
+        return fail(TESSERA_ERROR_UNSUPPORTED,
+                    backends.empty() ? "no OpenGL backend is available in this build/platform"
+                                     : "no backend can list framebuffer formats for this request");
+    return result;
+}
+
+TesseraResult Runtime::chooseWindowFormat(const TesseraContextConfig& config, uint32_t kind,
+                                          TesseraWindowFormat& out) {
+    traceBegin();
+    if (!contexts_.isOpen())
+        return fail(TESSERA_ERROR_NOT_INITIALIZED, "tesseraInit has not been called");
+    if (kind != TESSERA_WINDOW_WIN32 && kind != TESSERA_WINDOW_X11)
+        return fail(TESSERA_ERROR_UNSUPPORTED,
+                    "a window format is handed out for Win32 and X11 windows only");
+    std::vector<std::shared_ptr<Backend>> backends;
+    {
+        std::lock_guard<std::mutex> lock(lifecycle_);
+        backends = backends_;
+    }
+    TesseraResult result = TESSERA_ERROR_UNSUPPORTED;
+    const bool adapter = namesAGpu(config);
+    for (const auto& backend : backends) {
+        if (adapter && !backend->supportsAdapterSelection(config))
+            continue;
+        traceBackend(backend->name());
+        TesseraWindowFormat w = tesseraDefaultWindowFormat();
+        result = backend->chooseWindowFormat(config, kind, w);
+        if (result == TESSERA_SUCCESS) {
+            w.kind = kind;
+            std::snprintf(w.backend, sizeof w.backend, "%s", backend->name());
+            out = w;
+            return TESSERA_SUCCESS;
+        }
+        traceAdd(TESSERA_ATTEMPT_BACKEND, result, 0, 0, 0, 0, tesseraGetLastErrorMessage());
+        if (result != TESSERA_ERROR_UNSUPPORTED)
+            break;
+    }
+    if (result == TESSERA_ERROR_UNSUPPORTED)
+        return fail(TESSERA_ERROR_UNSUPPORTED,
+                    "no backend hands out a window format for this kind of window");
+    return result;
 }
 
 TesseraResult Runtime::makeCurrent(TesseraContext handle) {

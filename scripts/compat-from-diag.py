@@ -13,6 +13,9 @@ The tool never invents a result: a backend that was not available is listed as s
 
   --suites  free text for the "Suites run" cell (the diag run itself is always named)
   --check   exit 1 if any file does not look like tessera-diag output (used by CI on the stored samples)
+  --embed DOC       write the generated tables into DOC between <!-- compat:generated:begin --> and <!-- compat:generated:end -->
+  --check-doc DOC   exit 1 if the block in DOC is not exactly what these files generate (CI: what compat.md claims for these
+                    machines is what the stored tessera-diag runs say, never hand-edited)
 """
 import argparse
 import json
@@ -35,6 +38,8 @@ FEATURES = [
     ("Double-buffered", ["core 3.3, double-buffered"]),
     ("Pbuffer / no-drawable (FBO only)", ["core 3.3, pbuffer surface", "core 3.3, no surface (FBO only)"]),
     ("Swap control (window)", "swap"),
+    ("Renders on (the baseline context)", "accel"),
+    ("Formats serving a default request (best)", "formats"),
 ]
 
 
@@ -67,6 +72,17 @@ def feature(backend, how):
             if m and c["result"] == "success" and (best is None or version_key(m.group(1)) > version_key(best)):
                 best = m.group(1)
         return ("yes (%s)" % best) if best else "no"
+    if how == "accel":
+        return backend.get("accelerated") or "not reported"
+    if how == "formats":
+        f = backend.get("formats")
+        if not f:
+            return "not reported"
+        b = f.get("best")
+        if not b:
+            return "%d" % f.get("count", 0)
+        return "%d (best: rgba %d%d%d%d, depth %d, stencil %d, %dx, id %d)" % (
+            f["count"], b["red"], b["green"], b["blue"], b["alpha"], b["depth"], b["stencil"], b["samples"], b["id"])
     if how == "swap":
         s = backend.get("swapControl")
         if not s:
@@ -92,6 +108,8 @@ def main():
     ap.add_argument("--label", action="append", default=[], help="platform description for each file, in order")
     ap.add_argument("--suites", action="append", default=[], help="'Suites run' text for each file, in order")
     ap.add_argument("--check", action="store_true")
+    ap.add_argument("--embed", metavar="DOC")
+    ap.add_argument("--check-doc", metavar="DOC")
     args = ap.parse_args()
 
     docs = [load(p) for p in args.files]
@@ -126,7 +144,30 @@ def main():
             out.append("| %s | " % title + " | ".join(feature(b, how) for _, b in columns) + " |")
     else:
         out.append("(no backend was available)")
-    print("\n".join(out))
+    text = "\n".join(out)
+    begin, end = "<!-- compat:generated:begin -->", "<!-- compat:generated:end -->"
+    for path, writing in ((args.embed, True), (args.check_doc, False)):
+        if not path:
+            continue
+        with open(path, encoding="utf-8", newline="") as f:
+            doc = f.read().replace("\r\n", "\n")
+        if begin not in doc or end not in doc:
+            print("%s has no %s ... %s block" % (path, begin, end), file=sys.stderr)
+            return 1
+        a, b = doc.index(begin) + len(begin), doc.index(end)
+        block = "\n\n" + text.replace("## ", "### ") + "\n\n"
+        if writing:
+            with open(path, "w", encoding="utf-8", newline="") as f:
+                f.write(doc[:a] + block + doc[b:])
+            print("wrote the generated block of %s" % path)
+        elif doc[a:b] != block:
+            print("FAIL: the generated block of %s is not what the stored tessera-diag output generates "
+                  "(run: python scripts/compat-from-diag.py <files> --label ... --embed %s)" % (path, path), file=sys.stderr)
+            return 1
+        else:
+            print("ok: the generated block of %s equals what the stored runs say" % path)
+        return 0
+    print(text)
     return 0
 
 

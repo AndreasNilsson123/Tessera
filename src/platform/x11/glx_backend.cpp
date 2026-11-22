@@ -13,11 +13,13 @@
 
 #include "core/boundary.hpp"
 #include "core/log.hpp"
+#include "core/trace.hpp"
 #include "glx_api.hpp"
 #include "platform/common/arb_context.hpp"
 #include "platform/common/context_priority.hpp"
 #include "platform/common/create_errors.hpp"
 #include "platform/common/cross_api.hpp"
+#include "platform/common/format_rank.hpp"
 #include "platform/common/gl_debug.hpp"
 #include "platform/common/gl_query.hpp"
 #include "platform/common/swap_control.hpp"
@@ -360,81 +362,130 @@ class GlxContext final : public ContextObject {
 
 // ---- framebuffer configuration --------------------------------------------------------------------
 
-std::vector<int> fbconfigAttribs(const TesseraContextConfig& c, const FormatAttempt& a, bool pbuffer) {
-    std::vector<int> v;
-    auto add = [&v](int key, int value) {
-        v.push_back(key);
-        v.push_back(value);
-    };
-    const bool isFloat = (c.flags & TESSERA_FLAG_FLOAT_COLOR) != 0;
-    add(kGlxXRenderable, 1);
-    add(kGlxDrawableType, pbuffer ? kGlxPbufferBit : kGlxWindowBit);
-    add(kGlxRenderType, isFloat ? kGlxRgbaFloatBit : kGlxRgbaBit);
-    if (!isFloat && !pbuffer)
-        add(kGlxXVisualType, kGlxTrueColor);
-    if (c.flags & TESSERA_FLAG_DOUBLE_BUFFER)
-        add(kGlxDoubleBuffer, 1);
-    if (c.flags & TESSERA_FLAG_STEREO)
-        add(kGlxStereo, 1);
-
-    int r = c.redBits, g = c.greenBits, b = c.blueBits;
-    if (r == 0 && g == 0 && b == 0)
-        r = g = b = isFloat ? 16 : 8; // sane default for "don't care"
-    add(kGlxRedSize, r);
-    add(kGlxGreenSize, g);
-    add(kGlxBlueSize, b);
-    if (c.alphaBits > 0)
-        add(kGlxAlphaSize, c.alphaBits);
-    if (!a.relaxDepth) {
-        if (c.depthBits > 0)
-            add(kGlxDepthSize, c.depthBits);
-        if (c.stencilBits > 0)
-            add(kGlxStencilSize, c.stencilBits);
-    }
-    if (a.samples > 0) {
-        add(kGlxSampleBuffers, 1);
-        add(kGlxSamples, a.samples);
-    }
-    if (a.srgb)
-        add(kGlxFramebufferSrgb, 1);
-    v.push_back(0);
-    return v;
-}
-
 int attrib(const GlxShared& sh, GLXFBConfig fb, int key) {
     int value = 0;
     sh.api->glx.glXGetFBConfigAttrib(sh.dpy, fb, key, &value);
     return value;
 }
 
-TesseraResult chooseFbConfig(const GlxShared& sh, const TesseraContextConfig& c, bool pbuffer,
-                             GLXFBConfig& out) {
-    const bool strict = c.fallback == TESSERA_FALLBACK_STRICT;
+constexpr int kGlxFbConfigId = 0x8013;
+constexpr int kGlxConfigCaveat = 0x20;
+constexpr int kGlxSlowConfig = 0x8001;
+constexpr int kGlxNonConformantConfig = 0x800D;
+
+/* The framebuffer configurations the server offers for a kind of drawable, as ranking candidates (id =
+ * GLX_FBCONFIG_ID), with the handle and visual to go with each. */
+struct GlxFormats {
+    std::vector<FormatCandidate> all;
+    std::map<int64_t, GLXFBConfig> handle;
+    std::map<int64_t, int> visual;
+};
+
+/* `visualId` != 0 lists only the configurations of that X visual (a caller's window has exactly one). */
+GlxFormats listFbConfigs(const GlxShared& sh, bool pbuffer, bool floatColor, int visualId) {
+    GlxFormats out;
+    std::vector<int> attribs = {kGlxDrawableType, pbuffer ? kGlxPbufferBit : kGlxWindowBit, kGlxRenderType,
+                                floatColor ? kGlxRgbaFloatBit : kGlxRgbaBit};
+    if (visualId != 0)
+        attribs.insert(attribs.end(), {kGlxVisualId, visualId});
+    attribs.push_back(0);
+    int count = 0;
+    GLXFBConfig* list = sh.api->glx.glXChooseFBConfig(sh.dpy, sh.screen, attribs.data(), &count);
+    if (!list)
+        return out;
+    const bool haveSrgb = sh.has("GLX_ARB_framebuffer_sRGB") || sh.has("GLX_EXT_framebuffer_sRGB");
+    for (int i = 0; i < count; ++i) {
+        GLXFBConfig fb = list[i];
+        if (!attrib(sh, fb, kGlxXRenderable))
+            continue;
+        if (!pbuffer && !floatColor && attrib(sh, fb, kGlxXVisualType) != kGlxTrueColor)
+            continue;
+        FormatCandidate c;
+        c.id = attrib(sh, fb, kGlxFbConfigId);
+        c.floatColor = (attrib(sh, fb, kGlxRenderType) & kGlxRgbaFloatBit) != 0 && floatColor;
+        c.doubleBuffer = attrib(sh, fb, kGlxDoubleBuffer) != 0;
+        c.stereo = attrib(sh, fb, kGlxStereo) != 0;
+        c.red = attrib(sh, fb, kGlxRedSize);
+        c.green = attrib(sh, fb, kGlxGreenSize);
+        c.blue = attrib(sh, fb, kGlxBlueSize);
+        c.alpha = attrib(sh, fb, kGlxAlphaSize);
+        c.depth = attrib(sh, fb, kGlxDepthSize);
+        c.stencil = attrib(sh, fb, kGlxStencilSize);
+        c.samples = attrib(sh, fb, kGlxSamples);
+        c.srgb = haveSrgb && attrib(sh, fb, kGlxFramebufferSrgb) != 0;
+        const int caveat = attrib(sh, fb, kGlxConfigCaveat);
+        if (caveat == kGlxSlowConfig)
+            c.caveats |= TESSERA_CAVEAT_SLOW;
+        else if (caveat == kGlxNonConformantConfig)
+            c.caveats |= TESSERA_CAVEAT_NON_CONFORMANT;
+        const int vid = attrib(sh, fb, kGlxVisualId);
+        c.nativeVisual = vid != 0;
+        if (out.handle.count(c.id))
+            continue; // an id is unique; a repeat would break the ranking's tie-break
+        out.handle[c.id] = fb;
+        out.visual[c.id] = vid;
+        out.all.push_back(c);
+    }
+    sh.api->xlib.XFree(list);
+    return out;
+}
+
+/* The request against what the server offers. `lenient`: a window's visual is whatever its owner made it, so
+ * every part of the request may be given up for the choice (strict mode checks the result afterwards). */
+TesseraResult rankFbConfigs(const GlxShared& sh, const TesseraContextConfig& c, bool pbuffer, int visualId,
+                            bool lenient, GlxFormats& formats, std::vector<RankedFormat>& ranked,
+                            std::string& why) {
     FormatRequest request;
     if (TesseraResult r = gateFormatFeatures(
             c, "GLX_", [&sh](const char* e) { return sh.has(e); }, request);
-        r != TESSERA_SUCCESS)
+        r != TESSERA_SUCCESS) {
+        why = tesseraGetLastErrorMessage();
+        ranked.clear();
         return r;
-
-    // GLX has no ARB name for multisample/sRGB/float on every server; the gate above uses the standard ones.
-    for (const FormatAttempt& a : formatAttempts(request.samples, request.srgb, strict)) {
-        const std::vector<int> attribs = fbconfigAttribs(c, a, pbuffer);
-        int count = 0;
-        GLXFBConfig* list = sh.api->glx.glXChooseFBConfig(sh.dpy, sh.screen, attribs.data(), &count);
-        if (list && count > 0) {
-            out = list[0]; // the server sorts best-first
-            sh.api->xlib.XFree(list);
-            if (a.samples != request.samples || a.srgb != request.srgb || a.relaxDepth)
-                logf(TESSERA_LOG_INFO,
-                     "GLX: framebuffer config relaxed (samples %d->%d, srgb %d, depth relaxed %d)", c.samples,
-                     a.samples, a.srgb, a.relaxDepth);
-            return TESSERA_SUCCESS;
-        }
-        if (list)
-            sh.api->xlib.XFree(list);
     }
-    return fail(TESSERA_ERROR_NO_MATCHING_CONFIG,
-                "no framebuffer configuration matches the requested configuration");
+    formats = listFbConfigs(sh, pbuffer, (c.flags & TESSERA_FLAG_FLOAT_COLOR) != 0, visualId);
+    FormatWish wish = makeWish(c, request.samples, request.srgb, (c.flags & TESSERA_FLAG_DOUBLE_BUFFER) != 0);
+    if (lenient) {
+        wish.strict = false;
+        wish.giveUp = {TESSERA_RELAXED_SAMPLES, TESSERA_RELAXED_SRGB,  TESSERA_RELAXED_DEPTH,
+                       TESSERA_RELAXED_STENCIL, TESSERA_RELAXED_ALPHA, TESSERA_RELAXED_COLOR};
+    }
+    ranked = rankFormats(wish, formats.all);
+    if (ranked.empty())
+        why = explainNoFormat(wish, formats.all);
+    return TESSERA_SUCCESS;
+}
+
+/* The configuration to use: the best ranked one, or the one TesseraContextConfig::configIndex names. */
+TesseraResult chooseFbConfig(const GlxShared& sh, const TesseraContextConfig& c, bool pbuffer,
+                             GLXFBConfig& out) {
+    GlxFormats formats;
+    std::vector<RankedFormat> ranked;
+    std::string why;
+    if (TesseraResult r = rankFbConfigs(sh, c, pbuffer, 0, false, formats, ranked, why);
+        r != TESSERA_SUCCESS) {
+        traceConfig(r, 0, 0, why);
+        return r;
+    }
+    if (ranked.empty()) {
+        traceConfig(TESSERA_ERROR_NO_MATCHING_CONFIG, 0, 0, why);
+        return fail(TESSERA_ERROR_NO_MATCHING_CONFIG,
+                    "no framebuffer configuration matches the requested configuration: " + why);
+    }
+    const std::size_t at = c.configIndex != 0 ? c.configIndex - 1 : 0;
+    if (at >= ranked.size()) {
+        traceConfig(TESSERA_ERROR_NO_MATCHING_CONFIG, 0, 0,
+                    "configIndex is beyond the formats that serve the request");
+        return fail(TESSERA_ERROR_NO_MATCHING_CONFIG,
+                    "configIndex is beyond the formats that serve the request");
+    }
+    const RankedFormat& rf = ranked[at];
+    out = formats.handle[rf.format.id];
+    traceConfig(TESSERA_SUCCESS, static_cast<uint64_t>(rf.format.id), rf.missing, "");
+    if (rf.missing)
+        logf(TESSERA_LOG_INFO, "GLX: framebuffer config %lld relaxed (gives up 0x%x of the request)",
+             static_cast<long long>(rf.format.id), rf.missing);
+    return TESSERA_SUCCESS;
 }
 
 // ---- reporting what we actually got -------------------------------------------------------------
@@ -457,6 +508,7 @@ bool queryInfo(const GlxShared& sh, GLXFBConfig fb, const TesseraContextConfig& 
     info.depthBits = attrib(sh, fb, kGlxDepthSize);
     info.stencilBits = attrib(sh, fb, kGlxStencilSize);
     info.samples = attrib(sh, fb, kGlxSamples);
+    info.configId = static_cast<uint32_t>(attrib(sh, fb, kGlxFbConfigId));
     if (attrib(sh, fb, kGlxDoubleBuffer))
         flags |= TESSERA_FLAG_DOUBLE_BUFFER;
     if (attrib(sh, fb, kGlxStereo))
@@ -574,6 +626,82 @@ class GlxBackend final : public Backend {
                                                             : TESSERA_SHARE_OK;
     }
 
+    /* The ranked configurations for a request, read from the server: no context, no window. */
+    TesseraResult rankedForRequest(const TesseraContextConfig& c, GlxFormats& formats,
+                                   std::vector<RankedFormat>& ranked, std::string& why,
+                                   std::shared_ptr<GlxShared>& sh) {
+        std::string error;
+        sh = getShared(error);
+        if (!sh)
+            return fail(TESSERA_ERROR_UNSUPPORTED, error);
+        return rankFbConfigs(*sh, c, c.surface == TESSERA_SURFACE_PBUFFER, 0, false, formats, ranked, why);
+    }
+
+    TesseraResult enumerateConfigs(const TesseraContextConfig& c,
+                                   std::vector<TesseraConfigInfo>& out) override {
+        GlxFormats formats;
+        std::vector<RankedFormat> ranked;
+        std::string why;
+        std::shared_ptr<GlxShared> sh;
+        if (TesseraResult r = rankedForRequest(c, formats, ranked, why, sh); r != TESSERA_SUCCESS)
+            return r == TESSERA_ERROR_NO_MATCHING_CONFIG ? TESSERA_SUCCESS : r;
+        for (const RankedFormat& rf : ranked) {
+            TesseraConfigInfo info = tesseraDefaultConfigInfo();
+            info.nativeId = static_cast<uint64_t>(rf.format.id);
+            info.redBits = rf.format.red;
+            info.greenBits = rf.format.green;
+            info.blueBits = rf.format.blue;
+            info.alphaBits = rf.format.alpha;
+            info.depthBits = rf.format.depth;
+            info.stencilBits = rf.format.stencil;
+            info.samples = rf.format.samples;
+            info.flags = (rf.format.srgb ? TESSERA_FLAG_SRGB : 0u) |
+                         (rf.format.floatColor ? TESSERA_FLAG_FLOAT_COLOR : 0u) |
+                         (rf.format.doubleBuffer ? TESSERA_FLAG_DOUBLE_BUFFER : 0u) |
+                         (rf.format.stereo ? TESSERA_FLAG_STEREO : 0u);
+            info.caveats = rf.format.caveats;
+            info.relaxed = rf.missing;
+            out.push_back(info);
+        }
+        return TESSERA_SUCCESS;
+    }
+
+    /* The X visual (and its depth) a host creates its window with so that this backend can attach without
+     * touching the window. Only configurations that have a visual qualify. */
+    TesseraResult chooseWindowFormat(const TesseraContextConfig& c, uint32_t kind,
+                                     TesseraWindowFormat& out) override {
+        if (kind != TESSERA_WINDOW_X11)
+            return fail(TESSERA_ERROR_UNSUPPORTED, "GLX serves X11 windows");
+        GlxFormats formats;
+        std::vector<RankedFormat> ranked;
+        std::string why;
+        std::shared_ptr<GlxShared> sh;
+        if (TesseraResult r = rankedForRequest(c, formats, ranked, why, sh); r != TESSERA_SUCCESS)
+            return r;
+        std::vector<const RankedFormat*> withVisual;
+        for (const RankedFormat& rf : ranked)
+            if (rf.format.nativeVisual)
+                withVisual.push_back(&rf);
+        if (withVisual.empty())
+            return fail(
+                TESSERA_ERROR_NO_MATCHING_CONFIG,
+                "no framebuffer configuration with an X visual matches the requested configuration: " + why);
+        const std::size_t at = c.configIndex != 0 ? c.configIndex - 1 : 0;
+        if (at >= withVisual.size())
+            return fail(TESSERA_ERROR_NO_MATCHING_CONFIG,
+                        "configIndex is beyond the formats that serve the request");
+        const RankedFormat& rf = *withVisual[at];
+        XVisualInfo* vi = sh->api->glx.glXGetVisualFromFBConfig(sh->dpy, formats.handle[rf.format.id]);
+        if (!vi)
+            return fail(TESSERA_ERROR_NO_MATCHING_CONFIG, "the framebuffer configuration has no X visual");
+        out.nativeId = static_cast<uint64_t>(vi->visualid);
+        out.depth = vi->depth;
+        sh->api->xlib.XFree(vi);
+        out.configId = static_cast<uint64_t>(rf.format.id);
+        out.relaxed = rf.missing;
+        return TESSERA_SUCCESS;
+    }
+
     TesseraResult createContextForWindow(const TesseraContextConfig& c, uint64_t nativeWindow,
                                          uint32_t /*flags*/, const std::shared_ptr<ContextObject>& shareWith,
                                          std::shared_ptr<ContextObject>& out) override {
@@ -647,27 +775,23 @@ class GlxBackend final : public Backend {
             return fail(TESSERA_ERROR_PLATFORM, "could not determine the visual of the window");
 
         {
-            const int attribs[] = {kGlxVisualId, static_cast<int>(visualId), 0};
-            int count = 0;
-            GLXFBConfig* list = api.glx.glXChooseFBConfig(sh->dpy, sh->screen, attribs, &count);
-            if (!list || count <= 0) {
-                if (list)
-                    api.xlib.XFree(list);
+            // A visual can map to several framebuffer configurations (single- and double-buffered variants,
+            // with and without a stencil, ...), all valid for the same window: the ranking picks among them.
+            GlxFormats formats;
+            std::vector<RankedFormat> ranked;
+            std::string why;
+            if (TesseraResult r =
+                    rankFbConfigs(*sh, c, false, static_cast<int>(visualId), true, formats, ranked, why);
+                r != TESSERA_SUCCESS)
+                return r;
+            if (ranked.empty()) {
+                traceConfig(TESSERA_ERROR_NO_MATCHING_CONFIG, 0, 0, "the window's visual: " + why);
                 return fail(TESSERA_ERROR_NO_MATCHING_CONFIG,
-                            "the window's visual has no GLX framebuffer configuration");
+                            "the window's visual has no GLX framebuffer configuration: " + why);
             }
-            // A visual can map to several framebuffer configurations (e.g. single- and double-buffered
-            // variants, which are both valid for the same window): take the first one that agrees with the
-            // request on buffering, else the first.
-            const bool wantDouble = (c.flags & TESSERA_FLAG_DOUBLE_BUFFER) != 0;
-            ctx->fbconfig = list[0];
-            for (int i = 0; i < count; ++i) {
-                if ((attrib(*sh, list[i], kGlxDoubleBuffer) != 0) == wantDouble) {
-                    ctx->fbconfig = list[i];
-                    break;
-                }
-            }
-            api.xlib.XFree(list);
+            ctx->fbconfig = formats.handle[ranked[0].format.id];
+            traceConfig(TESSERA_SUCCESS, static_cast<uint64_t>(ranked[0].format.id), ranked[0].missing,
+                        "the configuration of the window's visual");
         }
 
         if (TesseraResult r = createNativeContext(*sh, *ctx, c, parent ? parent->ctx : nullptr);
@@ -793,6 +917,8 @@ class GlxBackend final : public Backend {
                                  // A rejected request may still have produced an object alongside the error.
                                  if (created)
                                      api.glx.glXDestroyContext(sh.dpy, created);
+                                 traceNote("glXCreateContextAttribsARB refused the version (X error " +
+                                           std::to_string(lastError) + ")");
                                  return false;
                              });
         if (made)

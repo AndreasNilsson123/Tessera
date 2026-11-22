@@ -7,6 +7,8 @@
 
 #include <chrono>
 #include <cstdint>
+#include <cstdio>
+#include <cstring>
 #include <functional>
 #include <vector>
 
@@ -467,6 +469,156 @@ inline void sharingExplained(const robust::Hooks& h) {
 
     for (TesseraContext c : {parent, sibling, other})
         EXPECT(tesseraDestroyContext(c), TESSERA_SUCCESS);
+}
+
+// ------------------------------------------------- choosing the framebuffer format (ABI 0.16.0)
+
+// The ranking against the real driver: what tesseraEnumerateConfigs lists is what a create takes (the first
+// entry, or the one configIndex names), the facts about the result are reported (relaxed, accelerated,
+// configId), TESSERA_FLAG_REQUIRE_ACCELERATED does what it says, and a request nothing can serve says why
+// in the attempt trace. The numbers are printed: they are what docs/compat.md records.
+inline void formatsExplained(const robust::Hooks& h) {
+    TesseraContextConfig cfg = h.base;
+    cfg.fallback = TESSERA_FALLBACK_BEST_EFFORT;
+    cfg.depthBits = 24;
+
+    int32_t n = 0;
+    EXPECT(tesseraEnumerateConfigs(&cfg, nullptr, 0, &n), TESSERA_SUCCESS);
+    CHECK(n > 0);
+    std::vector<TesseraConfigInfo> list(static_cast<std::size_t>(n > 0 ? n : 1), tesseraDefaultConfigInfo());
+    int32_t got = 0;
+    EXPECT(tesseraEnumerateConfigs(&cfg, list.data(), n, &got), TESSERA_SUCCESS);
+    CHECK(got == n);
+    if (n <= 0)
+        return;
+    std::printf("  %d format(s) serve the request (best effort, depth 24); the best: %d%d%d%d d%d s%d x%d id "
+                "%llu via %s\n",
+                n, list[0].redBits, list[0].greenBits, list[0].blueBits, list[0].alphaBits, list[0].depthBits,
+                list[0].stencilBits, list[0].samples, static_cast<unsigned long long>(list[0].nativeId),
+                list[0].backend);
+    for (int32_t i = 0; i < n; ++i) {
+        CHECK(list[static_cast<std::size_t>(i)].index == static_cast<uint32_t>(i + 1));
+        CHECK(list[static_cast<std::size_t>(i)].depthBits >= 24 ||
+              list[static_cast<std::size_t>(i)].relaxed != 0);
+    }
+    // Strictly ranked: a format that gives up something never comes before one that gives up nothing.
+    bool sawRelaxed = false;
+    for (int32_t i = 0; i < n; ++i) {
+        if (list[static_cast<std::size_t>(i)].relaxed != 0)
+            sawRelaxed = true;
+        else
+            CHECK(!sawRelaxed);
+    }
+
+    // The create takes the first one.
+    TesseraContext ctx = 0;
+    EXPECT(tesseraCreateContext(&cfg, &ctx), TESSERA_SUCCESS);
+    TesseraContextInfo info = tesseraDefaultContextInfo();
+    if (ctx)
+        EXPECT(tesseraGetContextInfo(ctx, &info), TESSERA_SUCCESS);
+    if (list[0].nativeId != 0)
+        CHECK(info.configId == list[0].nativeId);
+    CHECK(info.relaxed == list[0].relaxed);
+    CHECK(info.depthBits >= 24);
+    CHECK(info.accelerated == TESSERA_ACCEL_HARDWARE || info.accelerated == TESSERA_ACCEL_SOFTWARE);
+    std::printf("  context: %s | accelerated=%u relaxed=0x%x configId=%u\n", info.renderer, info.accelerated,
+                info.relaxed, info.configId);
+    const uint32_t accelerated = info.accelerated;
+    if (ctx)
+        EXPECT(tesseraDestroyContext(ctx), TESSERA_SUCCESS);
+
+    // configIndex names a format of the same list; the context gets exactly that one.
+    if (list[0].nativeId != 0) {
+        for (int32_t pick : {2, n}) {
+            if (pick < 1 || pick > n)
+                continue;
+            TesseraContextConfig chosen = cfg;
+            chosen.configIndex = static_cast<uint32_t>(pick);
+            TesseraContext c2 = 0;
+            const TesseraResult r = tesseraCreateContext(&chosen, &c2);
+            if (r == TESSERA_SUCCESS) {
+                TesseraContextInfo i2 = tesseraDefaultContextInfo();
+                EXPECT(tesseraGetContextInfo(c2, &i2), TESSERA_SUCCESS);
+                CHECK(i2.configId == list[static_cast<std::size_t>(pick - 1)].nativeId);
+                EXPECT(tesseraDestroyContext(c2), TESSERA_SUCCESS);
+            } else {
+                // A listed format the driver then refuses to make a context with: named, not replaced.
+                std::printf("  configIndex %d: %s (%s)\n", pick, tesseraResultString(r),
+                            tesseraGetLastErrorMessage());
+                CHECK(r == TESSERA_ERROR_NO_MATCHING_CONFIG || r == TESSERA_ERROR_PLATFORM);
+            }
+        }
+    }
+    TesseraContextConfig beyond = cfg;
+    beyond.configIndex = static_cast<uint32_t>(n) + 1;
+    EXPECT(tesseraCreateContext(&beyond, &ctx), TESSERA_ERROR_NO_MATCHING_CONFIG);
+    CHECK(std::strstr(tesseraGetLastErrorMessage(), "configIndex") != nullptr);
+
+    // A request nothing can serve (strict, 64 samples): refused with the reason; best effort gives samples up
+    // and says so, in the info and in the list.
+    TesseraContextConfig impossible = cfg;
+    impossible.fallback = TESSERA_FALLBACK_STRICT;
+    impossible.samples = 64;
+    EXPECT(tesseraCreateContext(&impossible, &ctx), TESSERA_ERROR_NO_MATCHING_CONFIG);
+    CHECK(ctx == TESSERA_NULL_HANDLE);
+    std::printf("  strict 64 samples: %s\n", tesseraGetLastErrorMessage());
+    CHECK(std::strstr(tesseraGetLastErrorMessage(), "samples") != nullptr);
+    int32_t steps = 0;
+    EXPECT(tesseraGetAttempts(nullptr, 0, &steps), TESSERA_SUCCESS);
+    CHECK(steps >= 1);
+    std::vector<TesseraAttempt> trace(static_cast<std::size_t>(steps > 0 ? steps : 1),
+                                      tesseraDefaultAttempt());
+    EXPECT(tesseraGetAttempts(trace.data(), steps, &got), TESSERA_SUCCESS);
+    bool explained = false;
+    for (int32_t i = 0; i < got; ++i)
+        explained =
+            explained || (trace[static_cast<std::size_t>(i)].result == TESSERA_ERROR_NO_MATCHING_CONFIG &&
+                          std::strstr(trace[static_cast<std::size_t>(i)].detail, "samples") != nullptr);
+    CHECK(explained);
+    int32_t strictCount = -1;
+    EXPECT(tesseraEnumerateConfigs(&impossible, nullptr, 0, &strictCount), TESSERA_SUCCESS);
+    CHECK(strictCount == 0);
+
+    TesseraContextConfig soft = impossible;
+    soft.fallback = TESSERA_FALLBACK_BEST_EFFORT;
+    EXPECT(tesseraCreateContext(&soft, &ctx), TESSERA_SUCCESS);
+    if (ctx) {
+        info = tesseraDefaultContextInfo();
+        EXPECT(tesseraGetContextInfo(ctx, &info), TESSERA_SUCCESS);
+        CHECK((info.relaxed & TESSERA_RELAXED_SAMPLES) != 0 && info.samples < 64);
+        std::printf("  best effort 64 samples: got %d samples, relaxed=0x%x\n", info.samples, info.relaxed);
+        EXPECT(tesseraDestroyContext(ctx), TESSERA_SUCCESS);
+    }
+    int32_t relaxedCount = 0;
+    EXPECT(tesseraEnumerateConfigs(&soft, nullptr, 0, &relaxedCount), TESSERA_SUCCESS);
+    CHECK(relaxedCount > 0);
+    // What may be given up first is the caller's: asking to give up depth first leaves the samples alone
+    // where the driver can serve them (nothing does at 64, so only the order of the ranking is exercised
+    // here: the list is the same set and still ranked).
+    TesseraContextConfig depthFirst = soft;
+    depthFirst.relaxFirst[0] = TESSERA_RELAXED_DEPTH;
+    int32_t depthFirstCount = 0;
+    EXPECT(tesseraEnumerateConfigs(&depthFirst, nullptr, 0, &depthFirstCount), TESSERA_SUCCESS);
+    CHECK(depthFirstCount == relaxedCount);
+
+    // REQUIRE_ACCELERATED: a GPU context is made, a CPU one refused (the hosted runners have only CPU
+    // renderers).
+    TesseraContextConfig need = cfg;
+    need.flags |= TESSERA_FLAG_REQUIRE_ACCELERATED;
+    const TesseraResult r = tesseraCreateContext(&need, &ctx);
+    if (accelerated == TESSERA_ACCEL_SOFTWARE) {
+        CHECK(r == TESSERA_ERROR_NO_MATCHING_CONFIG);
+        CHECK(std::strstr(tesseraGetLastErrorMessage(), "REQUIRE_ACCELERATED") != nullptr);
+        std::printf("  require accelerated on a CPU renderer: refused (%s)\n", tesseraGetLastErrorMessage());
+    } else {
+        CHECK(r == TESSERA_SUCCESS);
+        std::printf("  require accelerated: served\n");
+    }
+    if (ctx)
+        EXPECT(tesseraDestroyContext(ctx), TESSERA_SUCCESS);
+    TesseraProbeReport report = tesseraDefaultProbeReport();
+    tesseraProbe(&need, &report);
+    CHECK(report.attemptCount >= 1);
 }
 
 } // namespace interop

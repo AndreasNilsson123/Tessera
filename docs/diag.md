@@ -39,6 +39,24 @@ When reporting a problem or adding a row to `compat.md`, paste `tessera-diag --j
 
 Built by default (`-DTESSERA_BUILD_TOOLS=OFF` to skip) and installed with the library.
 
+## Explaining a failed request (`--explain`)
+
+```
+tessera-diag --explain "gl,version=4.6,profile=core,depth=24,stencil=8,samples=64,srgb"
+```
+
+Prints the request, whether it works here, and, when it does not, what the library tried (the attempt trace: the formats, the version
+rungs, the window surfaces, with the driver's reason, e.g. `no format has 64 samples (the most is 16)`) and **the smallest change that
+works**: every edit on its own (drop a flag, lower the samples or the depth, lower the version, ask for no profile, allow best effort),
+probed for real, and, when no single edit is enough, the edits together. The words of the request: `gl|gles`, `version=4.6`,
+`profile=core|compat`, `depth=N`, `stencil=N`, `alpha=N`, `samples=N`, `srgb`, `float`, `double`, `stereo`, `debug`, `robust`, `reset`,
+`noerror`, `pbuffer`, `accelerated` (refuse a CPU renderer), `best-effort`. `--json` prints the same as JSON; `--backend` restricts the
+backend. Because each trial is a `tesseraProbe`, the answer comes from the same ranking and version ladder the library uses; nothing in
+the tool decides what a driver can do. Exit status 0 when the request works, 1 when it does not, 2 for a request it cannot read.
+
+The normal report also lists, per backend, how many framebuffer formats serve the baseline request (and the best), and says whether the
+baseline context renders on hardware or software; every case shows `hardware|software`, the format id and what it gave up (ADR 0019).
+
 ## Not covered
 
 It does not list GPUs or EGL devices (only the one the backend picks), does not run drawing tests, and cannot see a driver's

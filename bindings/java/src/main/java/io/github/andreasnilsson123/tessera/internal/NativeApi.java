@@ -111,6 +111,22 @@ public interface NativeApi {
      */
     int probe(int[] cfg, int[] infoInts, String[] strings5);
 
+    /**
+     * The framebuffer formats for a request (ABI 0.16.0). {@code count1[0]} is always the total; with {@code capacity} 0 (ints and ids
+     * null) it only counts. Per format 12 ints: index, red, green, blue, alpha, depth, stencil, samples, flags, caveats, accelerated,
+     * relaxed; {@code ids[i]} is the native id; {@code backend1[0]} the backend.
+     */
+    int enumerateConfigs(int[] cfg, int capacity, int[] ints, long[] ids, String[] backend1, int[] count1);
+
+    /** ints2: depth, relaxed; ids2: native id, config id; backend1[0]: the backend. {@code kind}: 1 Win32, 2 X11. */
+    int chooseWindowFormat(int[] cfg, int kind, int[] ints2, long[] ids2, String[] backend1);
+
+    /**
+     * The calling thread's attempt trace. {@code count1[0]} is the number of steps; per step 5 ints (kind, result, relaxed, version
+     * major, minor), {@code ids[i]} = the config id and two texts (backend, detail).
+     */
+    int attempts(int capacity, int[] ints, long[] ids, String[] texts, int[] count1);
+
     /** Message for the last failure on the calling thread. Only meaningful right after a failing call, on the same thread. */
     String lastError();
 

@@ -91,6 +91,7 @@ public final class SelfTest {
             check(e2.result() == Result.NO_MATCHING_CONFIG, "core refused only as NO_MATCHING_CONFIG: " + e2);
         }
         adapters();
+        formats();
         sharingExplained();
         // EXACT_VERSION is a flag the library knows (ABI 0.13.0): it is accepted and the minimum still holds.
         try (Context exact = Context.create(ContextConfig.builder().profile(ContextConfig.Profile.CORE).version(3, 3)
@@ -100,6 +101,75 @@ public final class SelfTest {
         } catch (TesseraException e3) {
             check(e3.result() == Result.NO_MATCHING_CONFIG, "exact core refused only as NO_MATCHING_CONFIG: " + e3);
         }
+    }
+
+    /** Choosing the framebuffer format (ABI 0.16.0): the ranked list, the facts about the result, the trace, the window format. */
+    static void formats() {
+        final ContextConfig want = ContextConfig.builder().depthBits(24).fallback(ContextConfig.Fallback.BEST_EFFORT).build();
+        final java.util.List<ConfigInfo> list = Tessera.enumerateConfigs(want);
+        check(!list.isEmpty(), "the driver offers formats for a default request");
+        for (int i = 0; i < list.size(); i++) {
+            check(list.get(i).index() == i + 1, "formats are numbered from 1 in ranking order");
+        }
+        System.out.println("  " + list.size() + " formats, best " + list.get(0));
+        try (Context c = Context.create(want)) {
+            final ContextInfo info = c.info();
+            check(info.relaxed() == list.get(0).relaxed(), "the context gave up what the list said: " + info.relaxed());
+            check(info.acceleration() != Acceleration.UNKNOWN, "the context says who renders");
+            if (list.get(0).nativeId() != 0) {
+                check(info.configId() == list.get(0).nativeId(), "the first format of the list is the one a create takes");
+            }
+            System.out.println("  context renders on " + info.acceleration() + ", format " + info.configId());
+        }
+        if (list.size() > 1 && list.get(0).nativeId() != 0) {
+            try (Context second = Context.create(ContextConfig.builder().depthBits(24).fallback(ContextConfig.Fallback.BEST_EFFORT).configIndex(2).build())) {
+                check(second.info().configId() == list.get(1).nativeId(), "configIndex 2 takes the second format");
+            } catch (TesseraException e) {
+                check(e.result() == Result.NO_MATCHING_CONFIG || e.result() == Result.PLATFORM, "a listed format the driver refuses is named: " + e);
+            }
+        }
+        final TesseraException beyond = expect(TesseraException.class, "configIndex beyond the list",
+                () -> Context.create(ContextConfig.builder().depthBits(24).fallback(ContextConfig.Fallback.BEST_EFFORT).configIndex(list.size() + 1).build()).close());
+        check(beyond.result() == Result.NO_MATCHING_CONFIG, "beyond the list: " + beyond.result());
+
+        // A request nothing can serve: refused with the reason, and the trace says the same.
+        final ContextConfig impossible = ContextConfig.builder().samples(64).build();
+        final TesseraException no = expect(TesseraException.class, "64 samples, strict", () -> Context.create(impossible).close());
+        check(no.result() == Result.NO_MATCHING_CONFIG && no.getMessage().contains("samples"), "explained: " + no.getMessage());
+        final java.util.List<Attempt> trace = Tessera.attempts();
+        check(!trace.isEmpty() && trace.stream().anyMatch(a -> a.result() == Result.NO_MATCHING_CONFIG && a.detail().contains("samples")),
+                "the trace names the missing samples: " + trace);
+        final ProbeReport rep = Tessera.probe(impossible);
+        check(!rep.succeeded() && !rep.attempts().isEmpty(), "the probe carries the trace");
+        check(Tessera.enumerateConfigs(impossible).isEmpty(), "a strict request lists no format that cannot serve it");
+
+        // Best effort gives samples up and says so.
+        try (Context c = Context.create(ContextConfig.builder().samples(64).fallback(ContextConfig.Fallback.BEST_EFFORT).build())) {
+            check((c.info().relaxed() & Relaxed.SAMPLES) != 0 && c.info().samples() < 64, "samples relaxed: " + Relaxed.describe(c.info().relaxed()));
+        }
+        // A CPU renderer is refused when a GPU is required.
+        try (Context c = Context.create(ContextConfig.builder().flags(ContextConfig.Flags.REQUIRE_ACCELERATED).build())) {
+            check(c.info().acceleration() == Acceleration.HARDWARE, "a context made under REQUIRE_ACCELERATED renders on hardware");
+        } catch (TesseraException e) {
+            check(e.result() == Result.NO_MATCHING_CONFIG && e.getMessage().contains("REQUIRE_ACCELERATED"), "refused as a CPU renderer: " + e);
+        }
+        expect(IllegalArgumentException.class, "relaxFirst with two bits", () -> ContextConfig.builder().relaxFirst(3));
+        expect(IllegalArgumentException.class, "relaxFirst with a non-format bit", () -> ContextConfig.builder().relaxFirst(Relaxed.VERSION));
+        expect(IllegalArgumentException.class, "five relaxFirst entries", () -> ContextConfig.builder().relaxFirst(1, 2, 4, 8, 16));
+        expect(IllegalArgumentException.class, "negative configIndex", () -> ContextConfig.builder().configIndex(-1));
+        check(Relaxed.describe(Relaxed.SAMPLES | Relaxed.DEPTH).equals("samples,depth"), "Relaxed.describe");
+
+        // The window format a host builds its own window from.
+        final int kind = System.getProperty("os.name", "").toLowerCase().contains("win") ? WindowFormat.WIN32 : WindowFormat.X11;
+        try {
+            final WindowFormat w = Tessera.chooseWindowFormat(want, kind);
+            check(w.nativeId() != 0 && w.kind() == kind && !w.backend().isEmpty(), "a window format: " + w);
+            System.out.println("  window format " + w);
+        } catch (TesseraException e) {
+            check(e.result() == Result.UNSUPPORTED || e.result() == Result.NO_MATCHING_CONFIG, "no window format here: " + e);
+        }
+        final TesseraException other = expect(TesseraException.class, "window format of an unknown kind", () -> Tessera.chooseWindowFormat(want, 99));
+        check(other.result() == Result.UNSUPPORTED, "unknown kind: " + other.result());
     }
 
     /** One way to say "this GPU" (ABI 0.14.0): the inventory, selection by id, and who served the context. */
@@ -214,7 +284,7 @@ public final class SelfTest {
             Thread.sleep(50);
             allGone = true;
             for (long h : handles) {
-                if (api.contextInfo(h, new int[15], new String[4]) != Result.INVALID_HANDLE.code()) {
+                if (api.contextInfo(h, new int[18], new String[4]) != Result.INVALID_HANDLE.code()) {
                     allGone = false;
                 }
             }

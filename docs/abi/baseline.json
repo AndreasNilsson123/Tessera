@@ -4,6 +4,10 @@
    "params": "const TesseraContextConfig* config, TesseraContext parent, int32_t* outReason",
    "return": "TesseraResult"
   },
+  "tesseraChooseWindowFormat": {
+   "params": "const TesseraContextConfig* config, uint32_t windowKind, TesseraWindowFormat* outFormat",
+   "return": "TesseraResult"
+  },
   "tesseraCreateContext": {
    "params": "const TesseraContextConfig* config, TesseraContext* outContext",
    "return": "TesseraResult"
@@ -24,9 +28,17 @@
    "params": "TesseraAdapterInfo* out, int32_t capacity, int32_t* outCount",
    "return": "TesseraResult"
   },
+  "tesseraEnumerateConfigs": {
+   "params": "const TesseraContextConfig* config, TesseraConfigInfo* out, int32_t capacity, int32_t* outCount",
+   "return": "TesseraResult"
+  },
   "tesseraGetAbiVersion": {
    "params": "void",
    "return": "int32_t"
+  },
+  "tesseraGetAttempts": {
+   "params": "TesseraAttempt* out, int32_t capacity, int32_t* outCount",
+   "return": "TesseraResult"
   },
   "tesseraGetContextInfo": {
    "params": "TesseraContext context, TesseraContextInfo* outInfo",
@@ -142,12 +154,22 @@
   }
  },
  "macros": {
+  "TESSERA_ACCEL_HARDWARE": "2u",
+  "TESSERA_ACCEL_SOFTWARE": "1u",
+  "TESSERA_ACCEL_UNKNOWN": "0u",
   "TESSERA_ADAPTER_DISCRETE": "0x4u",
   "TESSERA_ADAPTER_INTEGRATED": "0x2u",
   "TESSERA_ADAPTER_SOFTWARE": "0x1u",
   "TESSERA_API_OPENGL": "0x0001u",
   "TESSERA_API_OPENGL_ES": "0x0002u",
   "TESSERA_ATTACH_ALLOW_PIXEL_FORMAT": "0x1u",
+  "TESSERA_ATTEMPT_BACKEND": "4",
+  "TESSERA_ATTEMPT_CONFIG": "1",
+  "TESSERA_ATTEMPT_SURFACE": "3",
+  "TESSERA_ATTEMPT_VERSION": "2",
+  "TESSERA_CAVEAT_NON_CONFORMANT": "0x2u",
+  "TESSERA_CAVEAT_SLOW": "0x1u",
+  "TESSERA_CAVEAT_SOFTWARE": "0x4u",
   "TESSERA_ERROR_CONTEXT_LOST": "(-10)",
   "TESSERA_ERROR_INVALID_ARGUMENT": "(-2)",
   "TESSERA_ERROR_INVALID_HANDLE": "(-3)",
@@ -169,6 +191,7 @@
   "TESSERA_FLAG_NO_ERROR": "0x0010u",
   "TESSERA_FLAG_NO_RESET_POLL": "0x0800u",
   "TESSERA_FLAG_RELEASE_FLUSH": "0x0200u",
+  "TESSERA_FLAG_REQUIRE_ACCELERATED": "0x1000u",
   "TESSERA_FLAG_RESET_NOTIFICATION": "0x0008u",
   "TESSERA_FLAG_ROBUST_ACCESS": "0x0004u",
   "TESSERA_FLAG_SRGB": "0x0020u",
@@ -184,6 +207,7 @@
   "TESSERA_LOSS_GPU_RESET": "1",
   "TESSERA_LOSS_NONE": "0",
   "TESSERA_LOSS_WINDOW_GONE": "3",
+  "TESSERA_MAX_ATTEMPTS": "64",
   "TESSERA_NATIVE_CGL": "4u",
   "TESSERA_NATIVE_EGL": "3u",
   "TESSERA_NATIVE_GLX": "2u",
@@ -194,6 +218,7 @@
   "TESSERA_PRIORITY_HIGH": "3u",
   "TESSERA_PRIORITY_LOW": "1u",
   "TESSERA_PRIORITY_MEDIUM": "2u",
+  "TESSERA_PROBE_ATTEMPTS": "16",
   "TESSERA_PROFILE_ANY": "0x0000u",
   "TESSERA_PROFILE_COMPATIBILITY": "0x0002u",
   "TESSERA_PROFILE_CORE": "0x0001u",
@@ -203,6 +228,14 @@
   "TESSERA_RECREATE_SAME_ADAPTER": "0u",
   "TESSERA_RECREATE_SHARE_PRESERVED": "0x1u",
   "TESSERA_RECREATE_SOFTWARE": "0x4u",
+  "TESSERA_RELAXED_ALPHA": "0x10u",
+  "TESSERA_RELAXED_COLOR": "0x20u",
+  "TESSERA_RELAXED_DEPTH": "0x04u",
+  "TESSERA_RELAXED_FLAGS": "0x80u",
+  "TESSERA_RELAXED_SAMPLES": "0x01u",
+  "TESSERA_RELAXED_SRGB": "0x02u",
+  "TESSERA_RELAXED_STENCIL": "0x08u",
+  "TESSERA_RELAXED_VERSION": "0x40u",
   "TESSERA_RESET_GUILTY": "1",
   "TESSERA_RESET_INNOCENT": "2",
   "TESSERA_RESET_NONE": "0",
@@ -290,6 +323,180 @@
     }
    ],
    "size": 248
+  },
+  "TesseraAttempt": {
+   "align": 8,
+   "fields": [
+    {
+     "name": "structSize",
+     "offset": 0,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "kind",
+     "offset": 4,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "result",
+     "offset": 8,
+     "size": 4,
+     "type": "int32_t"
+    },
+    {
+     "name": "relaxed",
+     "offset": 12,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "versionMajor",
+     "offset": 16,
+     "size": 4,
+     "type": "int32_t"
+    },
+    {
+     "name": "versionMinor",
+     "offset": 20,
+     "size": 4,
+     "type": "int32_t"
+    },
+    {
+     "name": "configId",
+     "offset": 24,
+     "size": 8,
+     "type": "uint64_t"
+    },
+    {
+     "name": "backend",
+     "offset": 32,
+     "size": 16,
+     "type": "char[16]"
+    },
+    {
+     "name": "detail",
+     "offset": 48,
+     "size": 160,
+     "type": "char[160]"
+    },
+    {
+     "name": "reserved",
+     "offset": 208,
+     "size": 16,
+     "type": "uint64_t[2]"
+    }
+   ],
+   "size": 224
+  },
+  "TesseraConfigInfo": {
+   "align": 8,
+   "fields": [
+    {
+     "name": "structSize",
+     "offset": 0,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "index",
+     "offset": 4,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "nativeId",
+     "offset": 8,
+     "size": 8,
+     "type": "uint64_t"
+    },
+    {
+     "name": "redBits",
+     "offset": 16,
+     "size": 4,
+     "type": "int32_t"
+    },
+    {
+     "name": "greenBits",
+     "offset": 20,
+     "size": 4,
+     "type": "int32_t"
+    },
+    {
+     "name": "blueBits",
+     "offset": 24,
+     "size": 4,
+     "type": "int32_t"
+    },
+    {
+     "name": "alphaBits",
+     "offset": 28,
+     "size": 4,
+     "type": "int32_t"
+    },
+    {
+     "name": "depthBits",
+     "offset": 32,
+     "size": 4,
+     "type": "int32_t"
+    },
+    {
+     "name": "stencilBits",
+     "offset": 36,
+     "size": 4,
+     "type": "int32_t"
+    },
+    {
+     "name": "samples",
+     "offset": 40,
+     "size": 4,
+     "type": "int32_t"
+    },
+    {
+     "name": "flags",
+     "offset": 44,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "caveats",
+     "offset": 48,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "accelerated",
+     "offset": 52,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "relaxed",
+     "offset": 56,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "reserved32",
+     "offset": 60,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "backend",
+     "offset": 64,
+     "size": 16,
+     "type": "char[16]"
+    },
+    {
+     "name": "reserved",
+     "offset": 80,
+     "size": 32,
+     "type": "uint64_t[4]"
+    }
+   ],
+   "size": 112
   },
   "TesseraContextConfig": {
    "align": 8,
@@ -413,12 +620,36 @@
      "offset": 88,
      "size": 48,
      "type": "char[48]"
+    },
+    {
+     "name": "configIndex",
+     "offset": 136,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "reserved32",
+     "offset": 140,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "relaxFirst",
+     "offset": 144,
+     "size": 16,
+     "type": "uint32_t[4]"
+    },
+    {
+     "name": "reserved",
+     "offset": 160,
+     "size": 16,
+     "type": "uint64_t[2]"
     }
    ],
-   "size": 136
+   "size": 176
   },
   "TesseraContextInfo": {
-   "align": 8,
+   "align": 4,
    "fields": [
     {
      "name": "structSize",
@@ -541,10 +772,28 @@
      "type": "char[48]"
     },
     {
-     "name": "reserved",
+     "name": "configId",
      "offset": 496,
-     "size": 8,
-     "type": "uint64_t[1]"
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "relaxed",
+     "offset": 500,
+     "size": 2,
+     "type": "uint16_t"
+    },
+    {
+     "name": "accelerated",
+     "offset": 502,
+     "size": 1,
+     "type": "uint8_t"
+    },
+    {
+     "name": "reserved8",
+     "offset": 503,
+     "size": 1,
+     "type": "uint8_t"
     }
    ],
    "size": 504
@@ -665,9 +914,27 @@
      "offset": 800,
      "size": 32,
      "type": "uint64_t[4]"
+    },
+    {
+     "name": "attemptCount",
+     "offset": 832,
+     "size": 4,
+     "type": "int32_t"
+    },
+    {
+     "name": "reserved32",
+     "offset": 836,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "attempts",
+     "offset": 840,
+     "size": 3584,
+     "type": "TesseraAttempt[16]"
     }
    ],
-   "size": 832
+   "size": 4424
   },
   "TesseraShareGroupInfo": {
    "align": 8,
@@ -758,6 +1025,60 @@
     }
    ],
    "size": 56
+  },
+  "TesseraWindowFormat": {
+   "align": 8,
+   "fields": [
+    {
+     "name": "structSize",
+     "offset": 0,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "kind",
+     "offset": 4,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "nativeId",
+     "offset": 8,
+     "size": 8,
+     "type": "uint64_t"
+    },
+    {
+     "name": "depth",
+     "offset": 16,
+     "size": 4,
+     "type": "int32_t"
+    },
+    {
+     "name": "relaxed",
+     "offset": 20,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "configId",
+     "offset": 24,
+     "size": 8,
+     "type": "uint64_t"
+    },
+    {
+     "name": "backend",
+     "offset": 32,
+     "size": 16,
+     "type": "char[16]"
+    },
+    {
+     "name": "reserved",
+     "offset": 48,
+     "size": 32,
+     "type": "uint64_t[4]"
+    }
+   ],
+   "size": 80
   }
  }
 }

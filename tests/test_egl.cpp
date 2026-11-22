@@ -934,6 +934,9 @@ static void testAdapterIds() {
 static void testSharingExplained() {
     interop::sharingExplained(eglHooks());
 }
+static void testFormatsExplained() {
+    interop::formatsExplained(eglHooks());
+}
 static void testProbe() {
     ForeignContext foreign; // a context from "another library" must survive every probe
     robust::Hooks h = eglHooks();
@@ -1065,6 +1068,7 @@ int main() {
         {"GPU requests are refused", testAdapterRequests},
         {"adapter ids", testAdapterIds},
         {"sharing explained", testSharingExplained},
+        {"formats explained", testFormatsExplained},
         {"native handles", testNativeHandles},
         {"context priority", testContextPriority},
         {"terminate leaves the shared display alive", testTerminateKeepsSharedDisplayAlive},

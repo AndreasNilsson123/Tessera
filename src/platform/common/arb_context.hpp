@@ -69,9 +69,14 @@ struct FormatAttempt {
 };
 
 /*
- * The negotiation ladder: the exact request first; in best-effort mode then halve the sample count down to
- * zero, dropping sRGB and finally the depth/stencil minimums at each step. Strict mode has one attempt.
+ * The negotiation ladder of a backend that cannot list its formats (CGL): the exact request first; in
+ * best-effort mode then, cumulatively, what may be given up, most expendable first (`giveUp`:
+ * TESSERA_RELAXED_* values, the default order is samples, sRGB, depth/stencil): samples are halved down to
+ * zero, sRGB is dropped, the depth/stencil minimums are dropped. Categories this ladder cannot express
+ * (alpha, colour) are skipped. Strict mode has one attempt. Backends that list their formats use
+ * format_rank.hpp instead.
  */
-std::vector<FormatAttempt> formatAttempts(int samples, bool srgb, bool strict);
+std::vector<FormatAttempt> formatAttempts(int samples, bool srgb, bool strict,
+                                          const std::vector<uint32_t>& giveUp = {});
 
 } // namespace tessera

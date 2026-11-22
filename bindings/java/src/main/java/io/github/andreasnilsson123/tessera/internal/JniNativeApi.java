@@ -76,6 +76,21 @@ public final class JniNativeApi implements NativeApi {
     }
 
     @Override
+    public int enumerateConfigs(int[] cfg, int capacity, int[] ints, long[] ids, String[] backend1, int[] count1) {
+        return nEnumerateConfigs(cfg, capacity, ints, ids, backend1, count1);
+    }
+
+    @Override
+    public int chooseWindowFormat(int[] cfg, int kind, int[] ints2, long[] ids2, String[] backend1) {
+        return nChooseWindowFormat(cfg, kind, ints2, ids2, backend1);
+    }
+
+    @Override
+    public int attempts(int capacity, int[] ints, long[] ids, String[] texts, int[] count1) {
+        return nAttempts(capacity, ints, ids, texts, count1);
+    }
+
+    @Override
     public int adapterCount() {
         return nAdapterCount();
     }
@@ -271,6 +286,12 @@ public final class JniNativeApi implements NativeApi {
     private static native int nCanShare(int[] cfg, long parent, int[] out1);
 
     private static native int nShareGroup(long handle, long[] ids1, int[] counts2);
+
+    private static native int nEnumerateConfigs(int[] cfg, int capacity, int[] ints, long[] ids, String[] backend1, int[] count1);
+
+    private static native int nChooseWindowFormat(int[] cfg, int kind, int[] ints2, long[] ids2, String[] backend1);
+
+    private static native int nAttempts(int capacity, int[] ints, long[] ids, String[] texts, int[] count1);
 
     private static native int nAdapterCount();
 

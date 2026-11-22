@@ -14,8 +14,10 @@
 #include "core/boundary.hpp"
 #include "core/library.hpp"
 #include "core/log.hpp"
+#include "core/trace.hpp"
 #include "platform/common/arb_context.hpp"
 #include "platform/common/create_errors.hpp"
+#include "platform/common/format_rank.hpp"
 #include "platform/common/gl_debug.hpp"
 #include "platform/common/gl_query.hpp"
 #include "platform/common/share_format.hpp"
@@ -307,44 +309,9 @@ class WglContext final : public ContextObject {
 
 // ---- pixel format negotiation ---------------------------------------------------------------------
 
-std::vector<int> pixelFormatAttribs(const TesseraContextConfig& c, const FormatAttempt& a, bool pbuffer) {
-    std::vector<int> v;
-    auto add = [&v](int key, int value) {
-        v.push_back(key);
-        v.push_back(value);
-    };
-    add(pbuffer ? kWglDrawToPbuffer : kWglDrawToWindow, 1);
-    add(kWglSupportOpenGL, 1);
-    const bool isFloat = (c.flags & TESSERA_FLAG_FLOAT_COLOR) != 0;
-    add(kWglPixelType, isFloat ? kWglTypeRgbaFloat : kWglTypeRgba);
-    if (c.flags & TESSERA_FLAG_DOUBLE_BUFFER)
-        add(kWglDoubleBuffer, 1);
-    if (c.flags & TESSERA_FLAG_STEREO)
-        add(kWglStereo, 1);
-
-    int r = c.redBits, g = c.greenBits, b = c.blueBits;
-    if (r == 0 && g == 0 && b == 0)
-        r = g = b = isFloat ? 16 : 8; // sane default for "don't care"
-    add(kWglRedBits, r);
-    add(kWglGreenBits, g);
-    add(kWglBlueBits, b);
-    if (c.alphaBits > 0)
-        add(kWglAlphaBits, c.alphaBits);
-    if (!a.relaxDepth) {
-        if (c.depthBits > 0)
-            add(kWglDepthBits, c.depthBits);
-        if (c.stencilBits > 0)
-            add(kWglStencilBits, c.stencilBits);
-    }
-    if (a.samples > 0) {
-        add(kWglSampleBuffers, 1);
-        add(kWglSamples, a.samples);
-    }
-    if (a.srgb)
-        add(kWglFramebufferSrgb, 1);
-    v.push_back(0);
-    return v;
-}
+constexpr int kWglNumberPixelFormats = 0x2000;
+constexpr int kWglAcceleration = 0x2003;
+constexpr int kWglNoAcceleration = 0x2025;
 
 bool setPixelFormat(HDC dc, int pf) {
     PIXELFORMATDESCRIPTOR pfd = {};
@@ -354,76 +321,175 @@ bool setPixelFormat(HDC dc, int pf) {
     return SetPixelFormat(dc, pf, &pfd) != FALSE;
 }
 
-/* Legacy GDI path, used when WGL_ARB_pixel_format is unavailable or (best effort) found nothing. */
-int chooseLegacyFormat(HDC dc, const TesseraContextConfig& c) {
-    PIXELFORMATDESCRIPTOR pfd = {};
-    pfd.nSize = sizeof pfd;
-    pfd.nVersion = 1;
-    pfd.dwFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL;
-    if (c.flags & TESSERA_FLAG_DOUBLE_BUFFER)
-        pfd.dwFlags |= PFD_DOUBLEBUFFER;
-    if (c.flags & TESSERA_FLAG_STEREO)
-        pfd.dwFlags |= PFD_STEREO;
-    pfd.iPixelType = PFD_TYPE_RGBA;
-    const int rgb = c.redBits + c.greenBits + c.blueBits;
-    pfd.cColorBits = static_cast<BYTE>(rgb > 0 ? rgb : 24);
-    pfd.cAlphaBits = static_cast<BYTE>(c.alphaBits);
-    pfd.cDepthBits = static_cast<BYTE>(c.depthBits);
-    pfd.cStencilBits = static_cast<BYTE>(c.stencilBits);
-    pfd.iLayerType = PFD_MAIN_PLANE;
-    return ChoosePixelFormat(dc, &pfd);
+/* Every pixel format the driver offers that can draw to the kind of drawable asked for, as ranking candidates
+ * (id = the pixel format index). The ARB query reaches formats GDI cannot describe (multisampled, float,
+ * sRGB); without it the GDI list is all there is. Formats that run on Microsoft's software renderer are left
+ * out when the machine has a driver of its own: nobody asks for them by accident and a request must not end
+ * up there. */
+std::vector<FormatCandidate> listPixelFormats(const WglShared& sh, HDC dc, bool pbuffer) {
+    std::vector<FormatCandidate> out;
+    int count = 0;
+    const bool haveArb = sh.fn.getPixelFormatAttribiv != nullptr && sh.has("WGL_ARB_pixel_format");
+    if (haveArb) {
+        const int key = kWglNumberPixelFormats;
+        int n = 0;
+        if (sh.fn.getPixelFormatAttribiv(dc, 1, 0, 1, &key, &n) && n > 0)
+            count = n;
+    }
+    if (count > 0) {
+        std::vector<int> keys = {pbuffer ? kWglDrawToPbuffer : kWglDrawToWindow,
+                                 kWglSupportOpenGL,
+                                 kWglAcceleration,
+                                 kWglPixelType,
+                                 kWglDoubleBuffer,
+                                 kWglStereo,
+                                 kWglRedBits,
+                                 kWglGreenBits,
+                                 kWglBlueBits,
+                                 kWglAlphaBits,
+                                 kWglDepthBits,
+                                 kWglStencilBits};
+        const bool haveSamples = sh.has("WGL_ARB_multisample");
+        const bool haveSrgb = sh.has("WGL_ARB_framebuffer_sRGB") || sh.has("WGL_EXT_framebuffer_sRGB");
+        const std::size_t samplesAt = keys.size();
+        if (haveSamples)
+            keys.push_back(kWglSamples);
+        const std::size_t srgbAt = keys.size();
+        if (haveSrgb)
+            keys.push_back(kWglFramebufferSrgb);
+        std::vector<int> values(keys.size());
+        for (int pf = 1; pf <= count; ++pf) {
+            std::fill(values.begin(), values.end(), 0);
+            if (!sh.fn.getPixelFormatAttribiv(dc, pf, 0, static_cast<UINT>(keys.size()), keys.data(),
+                                              values.data()))
+                continue;
+            if (!values[0] || !values[1])
+                continue; // cannot draw to this kind of drawable, or not with OpenGL
+            if (values[3] != kWglTypeRgba && values[3] != kWglTypeRgbaFloat)
+                continue;
+            FormatCandidate c;
+            c.id = pf;
+            c.floatColor = values[3] == kWglTypeRgbaFloat;
+            c.doubleBuffer = values[4] != 0;
+            c.stereo = values[5] != 0;
+            c.red = values[6];
+            c.green = values[7];
+            c.blue = values[8];
+            c.alpha = values[9];
+            c.depth = values[10];
+            c.stencil = values[11];
+            c.samples = haveSamples ? values[samplesAt] : 0;
+            c.srgb = haveSrgb && values[srgbAt] != 0;
+            if (values[2] == kWglNoAcceleration)
+                c.caveats |= TESSERA_CAVEAT_SOFTWARE;
+            out.push_back(c);
+        }
+    }
+    if (out.empty()) {
+        PIXELFORMATDESCRIPTOR pfd = {};
+        pfd.nSize = sizeof pfd;
+        pfd.nVersion = 1;
+        const int n = DescribePixelFormat(dc, 1, sizeof pfd, &pfd);
+        for (int pf = 1; pf <= n; ++pf) {
+            if (!DescribePixelFormat(dc, pf, sizeof pfd, &pfd))
+                continue;
+            if (pbuffer || !(pfd.dwFlags & PFD_DRAW_TO_WINDOW) || !(pfd.dwFlags & PFD_SUPPORT_OPENGL) ||
+                pfd.iPixelType != PFD_TYPE_RGBA)
+                continue;
+            FormatCandidate c;
+            c.id = pf;
+            c.doubleBuffer = (pfd.dwFlags & PFD_DOUBLEBUFFER) != 0;
+            c.stereo = (pfd.dwFlags & PFD_STEREO) != 0;
+            c.red = pfd.cRedBits;
+            c.green = pfd.cGreenBits;
+            c.blue = pfd.cBlueBits;
+            c.alpha = pfd.cAlphaBits;
+            c.depth = pfd.cDepthBits;
+            c.stencil = pfd.cStencilBits;
+            if ((pfd.dwFlags & PFD_GENERIC_FORMAT) && !(pfd.dwFlags & PFD_GENERIC_ACCELERATED))
+                c.caveats |= TESSERA_CAVEAT_SOFTWARE;
+            out.push_back(c);
+        }
+    }
+    const bool anyAccelerated = std::any_of(out.begin(), out.end(), [](const FormatCandidate& c) {
+        return !(c.caveats & TESSERA_CAVEAT_SOFTWARE);
+    });
+    if (anyAccelerated)
+        out.erase(std::remove_if(
+                      out.begin(), out.end(),
+                      [](const FormatCandidate& c) { return (c.caveats & TESSERA_CAVEAT_SOFTWARE) != 0; }),
+                  out.end());
+    return out;
 }
 
-/* Picks and (for windows) applies a pixel format. On success `pfOut` is set. */
-TesseraResult negotiatePixelFormat(const WglShared& sh, HDC dc, const TesseraContextConfig& c, bool pbuffer,
-                                   int& pfOut) {
-    const bool strict = c.fallback == TESSERA_FALLBACK_STRICT;
-    const bool haveArb = sh.fn.choosePixelFormat != nullptr && sh.has("WGL_ARB_pixel_format");
-
-    // Features that need extensions: strict mode refuses, best effort drops them.
+/* The request against what the driver offers: the ranked formats that can serve it. Strict requests list only
+ * the ones that meet everything; best effort also the ones that meet the part it may give up. A strict
+ * request for an extension feature the driver lacks has none (and says so in the last-error message). */
+TesseraResult rankPixelFormats(const WglShared& sh, HDC dc, const TesseraContextConfig& c, bool pbuffer,
+                               std::vector<FormatCandidate>& all, std::vector<RankedFormat>& ranked,
+                               std::string& why) {
     FormatRequest request;
     if (TesseraResult r = gateFormatFeatures(
             c, "WGL_", [&sh](const char* e) { return sh.has(e); }, request);
-        r != TESSERA_SUCCESS)
+        r != TESSERA_SUCCESS) {
+        why = tesseraGetLastErrorMessage();
+        ranked.clear();
         return r;
-    const int samples = request.samples;
-    const bool srgb = request.srgb;
-    const bool wantFloat = (c.flags & TESSERA_FLAG_FLOAT_COLOR) != 0;
+    }
+    all = listPixelFormats(sh, dc, pbuffer);
+    const FormatWish wish =
+        makeWish(c, request.samples, request.srgb, (c.flags & TESSERA_FLAG_DOUBLE_BUFFER) != 0);
+    ranked = rankFormats(wish, all);
+    if (ranked.empty())
+        why = explainNoFormat(wish, all);
+    return TESSERA_SUCCESS;
+}
 
-    if (haveArb) {
-        const std::vector<FormatAttempt> attempts = formatAttempts(samples, srgb, strict);
-        for (const FormatAttempt& a : attempts) {
-            const std::vector<int> attribs = pixelFormatAttribs(c, a, pbuffer);
-            int pf = 0;
-            UINT count = 0;
-            if (sh.fn.choosePixelFormat(dc, attribs.data(), nullptr, 1, &pf, &count) && count > 0 && pf > 0) {
-                if (pbuffer || setPixelFormat(dc, pf)) {
-                    pfOut = pf;
-                    if (a.samples != samples || a.srgb != srgb || a.relaxDepth)
-                        logf(TESSERA_LOG_INFO,
-                             "WGL: pixel format relaxed (samples %d->%d, srgb %d, depth relaxed %d)",
-                             c.samples, a.samples, a.srgb, a.relaxDepth);
-                    return TESSERA_SUCCESS;
-                }
-            }
+/* The format to use: the ranked one that the window accepts, or the one TesseraContextConfig::configIndex
+ * names. Every format tried is recorded in the attempt trace. On success `pfOut` is set (and, for windows,
+ * applied). */
+TesseraResult negotiatePixelFormat(const WglShared& sh, HDC dc, const TesseraContextConfig& c, bool pbuffer,
+                                   int& pfOut) {
+    std::vector<FormatCandidate> all;
+    std::vector<RankedFormat> ranked;
+    std::string why;
+    if (TesseraResult r = rankPixelFormats(sh, dc, c, pbuffer, all, ranked, why); r != TESSERA_SUCCESS) {
+        traceConfig(r, 0, 0, why);
+        return r;
+    }
+    if (ranked.empty()) {
+        traceConfig(TESSERA_ERROR_NO_MATCHING_CONFIG, 0, 0, why);
+        return fail(TESSERA_ERROR_NO_MATCHING_CONFIG,
+                    "no pixel format matches the requested configuration: " + why);
+    }
+    std::size_t first = 0, last = ranked.size();
+    if (c.configIndex != 0) {
+        if (c.configIndex > ranked.size()) {
+            traceConfig(TESSERA_ERROR_NO_MATCHING_CONFIG, 0, 0,
+                        "configIndex " + std::to_string(c.configIndex) + " is beyond the " +
+                            std::to_string(ranked.size()) + " formats that serve the request");
+            return fail(TESSERA_ERROR_NO_MATCHING_CONFIG,
+                        "configIndex is beyond the formats that serve the request");
         }
-        if (strict || pbuffer)
-            return fail(TESSERA_ERROR_NO_MATCHING_CONFIG,
-                        "no pixel format matches the requested configuration");
-    } else {
-        if (pbuffer)
-            return fail(TESSERA_ERROR_UNSUPPORTED, "pbuffers need WGL_ARB_pixel_format");
-        if (strict && (c.samples > 0 || srgb || wantFloat))
-            return fail(TESSERA_ERROR_NO_MATCHING_CONFIG,
-                        "WGL_ARB_pixel_format is required for this configuration");
+        first = c.configIndex - 1;
+        last = first + 1;
     }
-
-    const int pf = chooseLegacyFormat(dc, c);
-    if (pf > 0 && setPixelFormat(dc, pf)) {
-        pfOut = pf;
-        return TESSERA_SUCCESS;
+    for (std::size_t i = first; i < last; ++i) {
+        const RankedFormat& rf = ranked[i];
+        const int pf = static_cast<int>(rf.format.id);
+        if (pbuffer || setPixelFormat(dc, pf)) {
+            traceConfig(TESSERA_SUCCESS, rf.format.id, rf.missing, "");
+            pfOut = pf;
+            if (rf.missing)
+                logf(TESSERA_LOG_INFO, "WGL: pixel format %d relaxed (gives up 0x%x of the request)", pf,
+                     rf.missing);
+            return TESSERA_SUCCESS;
+        }
+        traceConfig(TESSERA_ERROR_PLATFORM, rf.format.id, rf.missing,
+                    describeWin32Error("SetPixelFormat refused the format", GetLastError()));
     }
-    return fail(TESSERA_ERROR_NO_MATCHING_CONFIG, "no pixel format matches the requested configuration");
+    return fail(TESSERA_ERROR_NO_MATCHING_CONFIG,
+                "the window refused every pixel format that serves the request");
 }
 
 // ---- native context creation ------------------------------------------------------------------------
@@ -463,6 +529,7 @@ TesseraResult createNativeContext(WglShared& sh, HDC dc, const TesseraContextCon
                 return true;
             }
             lastError = GetLastError();
+            traceNote(describeWin32Error("wglCreateContextAttribsARB refused the version", lastError));
             return false;
         });
     if (created)
@@ -572,18 +639,10 @@ class WglBackend final : public Backend {
     /* Windows: the one thing only this backend can compare is a LUID against the adapter the parent was
      * verified on. */
     int32_t shareProblem(const TesseraContextConfig& c, const ContextObject& parent) const noexcept override {
-        {
-            TesseraContextInfo info = tesseraDefaultContextInfo();
-            parent.describe(info);
-            // A deeper depth buffer than the parent's cannot be shared with on NVIDIA (measured,
-            // docs/compat.md); a shallower or equal one reuses the parent's format, see create(). Other
-            // drivers are not predicted: Microsoft's GDI renderer refuses ANY different format (measured on
-            // the hosted runner), but whether a request ends up with a different format is only known once
-            // one has been chosen, so the verdict stays "yes" there and the create explains.
-            if (std::strstr(info.vendor, "NVIDIA") != nullptr && !formatServesRequest(c, info) &&
-                c.depthBits > info.depthBits)
-                return TESSERA_SHARE_FORMAT_MISMATCH;
-        }
+        // Formats are not predicted: on NVIDIA every accelerated format shared with every other (measured,
+        // all 168 window formats pairwise, docs/compat.md), and Microsoft's GDI renderer refuses ANY
+        // different format (hosted runner), but which format a request gets is only known once it is chosen:
+        // the verdict stays "yes" and the create explains.
         uint64_t wanted = c.adapterLuid;
         if (wanted == 0 && c.adapter[0] != '\0')
             parseAdapterId(c.adapter, wanted);
@@ -595,6 +654,78 @@ class WglBackend final : public Backend {
         if (parseAdapterId(info.adapter, have) && have != wanted)
             return TESSERA_SHARE_DIFFERENT_ADAPTER;
         return TESSERA_SHARE_OK;
+    }
+
+    /* The formats for `c`, ranked, on a hidden window's device context (no context is created). */
+    TesseraResult rankedForRequest(const TesseraContextConfig& c, std::vector<RankedFormat>& ranked,
+                                   std::string& why) {
+        std::string error;
+        std::shared_ptr<WglShared> sh = getShared(error);
+        if (!sh)
+            return fail(TESSERA_ERROR_UNSUPPORTED, error);
+        ForeignContextGuard guard;
+        if (!sh->initExtensions(error))
+            return fail(TESSERA_ERROR_PLATFORM, error);
+        WindowHost::Window window;
+        if (!sh->host.createWindow(window, error))
+            return fail(TESSERA_ERROR_PLATFORM, error);
+        std::vector<FormatCandidate> all;
+        const TesseraResult r =
+            rankPixelFormats(*sh, window.dc, c, c.surface == TESSERA_SURFACE_PBUFFER, all, ranked, why);
+        sh->host.destroyWindow(window);
+        return r;
+    }
+
+    TesseraResult enumerateConfigs(const TesseraContextConfig& c,
+                                   std::vector<TesseraConfigInfo>& out) override {
+        std::vector<RankedFormat> ranked;
+        std::string why;
+        if (TesseraResult r = rankedForRequest(c, ranked, why); r != TESSERA_SUCCESS)
+            return r == TESSERA_ERROR_NO_MATCHING_CONFIG ? TESSERA_SUCCESS
+                                                         : r; // nothing offered is an empty list
+        for (const RankedFormat& rf : ranked) {
+            TesseraConfigInfo info = tesseraDefaultConfigInfo();
+            info.nativeId = static_cast<uint64_t>(rf.format.id);
+            info.redBits = rf.format.red;
+            info.greenBits = rf.format.green;
+            info.blueBits = rf.format.blue;
+            info.alphaBits = rf.format.alpha;
+            info.depthBits = rf.format.depth;
+            info.stencilBits = rf.format.stencil;
+            info.samples = rf.format.samples;
+            info.flags = (rf.format.srgb ? TESSERA_FLAG_SRGB : 0u) |
+                         (rf.format.floatColor ? TESSERA_FLAG_FLOAT_COLOR : 0u) |
+                         (rf.format.doubleBuffer ? TESSERA_FLAG_DOUBLE_BUFFER : 0u) |
+                         (rf.format.stereo ? TESSERA_FLAG_STEREO : 0u);
+            info.caveats = rf.format.caveats;
+            info.accelerated = (rf.format.caveats & TESSERA_CAVEAT_SOFTWARE) ? TESSERA_ACCEL_SOFTWARE
+                                                                             : TESSERA_ACCEL_UNKNOWN;
+            info.relaxed = rf.missing;
+            out.push_back(info);
+        }
+        return TESSERA_SUCCESS;
+    }
+
+    TesseraResult chooseWindowFormat(const TesseraContextConfig& c, uint32_t kind,
+                                     TesseraWindowFormat& out) override {
+        if (kind != TESSERA_WINDOW_WIN32)
+            return fail(TESSERA_ERROR_UNSUPPORTED, "WGL serves Win32 windows");
+        std::vector<RankedFormat> ranked;
+        std::string why;
+        if (TesseraResult r = rankedForRequest(c, ranked, why); r != TESSERA_SUCCESS)
+            return r;
+        if (ranked.empty())
+            return fail(TESSERA_ERROR_NO_MATCHING_CONFIG,
+                        "no pixel format matches the requested configuration: " + why);
+        const std::size_t at = c.configIndex != 0 ? c.configIndex - 1 : 0;
+        if (at >= ranked.size())
+            return fail(TESSERA_ERROR_NO_MATCHING_CONFIG,
+                        "configIndex is beyond the formats that serve the request");
+        out.nativeId = static_cast<uint64_t>(ranked[at].format.id);
+        out.configId = out.nativeId;
+        out.relaxed = ranked[at].missing;
+        out.depth = 0;
+        return TESSERA_SUCCESS;
     }
 
     void enumerateAdapters(std::vector<TesseraAdapterInfo>& out) override {
@@ -642,7 +773,7 @@ class WglBackend final : public Backend {
         // refuse to share between formats with different depth buffers, and a format that serves the request
         // is what was asked for anyway.
         bool reusedParentFormat = false;
-        if (parent && !wantPbuffer && !parent->pbuffer && parent->pixelFormat > 0 &&
+        if (parent && !wantPbuffer && !parent->pbuffer && parent->pixelFormat > 0 && c.configIndex == 0 &&
             formatServesRequest(c, parent->info) && setPixelFormat(ctx->dc, parent->pixelFormat)) {
             ctx->pixelFormat = parent->pixelFormat;
             reusedParentFormat = true;
@@ -772,6 +903,7 @@ class WglBackend final : public Backend {
             return fail(TESSERA_ERROR_PLATFORM, "could not query the new context (glGetString failed)");
         if (window)
             ctx->info.surface = TESSERA_SURFACE_WINDOW;
+        ctx->info.configId = static_cast<uint32_t>(ctx->pixelFormat);
 
         // Never negotiable, whatever the fallback policy: API, minimum version, profile.
         if (const char* why = hardRequirementViolation(c, ctx->info))

@@ -214,7 +214,7 @@ public final class Context implements AutoCloseable {
     /** What the driver actually gave us. */
     public ContextInfo info() {
         final NativeApi api = Tessera.api();
-        final int[] ints = new int[15];
+        final int[] ints = new int[18];
         final String[] strings = new String[4];
         Tessera.check(api, api.contextInfo(handle(), ints, strings));
         return new ContextInfo(ints, strings);

@@ -97,8 +97,8 @@ void TESSERA_CALL lostTrampoline(TesseraContext context, int32_t status, void* /
 }
 
 // cfg ints 18..29 hold the 48 bytes of the adapter id, four to an int, least significant byte first.
-constexpr jint kConfigInts = 30;
-constexpr jint kInfoInts = 15; // [14] = adapterClass
+constexpr jint kConfigInts = 35; // [30] = configIndex, [31..34] = relaxFirst
+constexpr jint kInfoInts = 18;   // [14] = adapterClass, [15] = relaxed, [16] = accelerated, [17] = configId
 
 // cfg: api, major, minor, profile, flags, surface, fallback, red, green, blue, alpha, depth, stencil, samples
 TesseraContextConfig configFrom(const jint* v, TesseraContext share) {
@@ -122,6 +122,9 @@ TesseraContextConfig configFrom(const jint* v, TesseraContext share) {
     c.adapterLuid =
         (static_cast<uint64_t>(static_cast<uint32_t>(v[16])) << 32) | static_cast<uint32_t>(v[15]);
     c.shareWith = share;
+    c.configIndex = static_cast<uint32_t>(v[30]);
+    for (int i = 0; i < 4; ++i)
+        c.relaxFirst[i] = static_cast<uint32_t>(v[31 + i]);
     for (int i = 0; i < 12; ++i) {
         const uint32_t w = static_cast<uint32_t>(v[18 + i]);
         for (int k = 0; k < 4; ++k)
@@ -146,6 +149,9 @@ void infoToInts(const TesseraContextInfo& info, jint* v) {
     v[12] = info.stencilBits;
     v[13] = static_cast<jint>(info.priority);
     v[14] = static_cast<jint>(info.adapterClass);
+    v[15] = static_cast<jint>(info.relaxed);
+    v[16] = static_cast<jint>(info.accelerated);
+    v[17] = static_cast<jint>(info.configId);
 }
 
 } // namespace
@@ -355,7 +361,10 @@ TESSERA_JNI(jint, nContextInfo)(JNIEnv* env, jclass, jlong ctx, jintArray ints, 
                                info.depthBits,
                                info.stencilBits,
                                static_cast<jint>(info.priority),
-                               static_cast<jint>(info.adapterClass)};
+                               static_cast<jint>(info.adapterClass),
+                               static_cast<jint>(info.relaxed),
+                               static_cast<jint>(info.accelerated),
+                               static_cast<jint>(info.configId)};
     env->SetIntArrayRegion(ints, 0, kInfoInts, v);
     const char* texts[4] = {info.vendor, info.renderer, info.version, info.adapter};
     for (jsize i = 0; i < 4; ++i) {
@@ -437,6 +446,116 @@ TESSERA_JNI(jint, nAdapter)(JNIEnv* env, jclass, jint index, jintArray ints, job
             return TESSERA_ERROR_OUT_OF_MEMORY;
         env->SetObjectArrayElement(strings, i, s);
         env->DeleteLocalRef(s);
+    }
+    return TESSERA_SUCCESS;
+}
+
+// The formats for a request: 12 ints per format (index, rgba, depth, stencil, samples, flags, caveats,
+// accelerated, relaxed), the native ids, the backend; capacity 0 only counts.
+TESSERA_JNI(jint, nEnumerateConfigs)
+(JNIEnv* env, jclass, jintArray cfg, jint capacity, jintArray ints, jlongArray ids, jobjectArray backend,
+ jintArray count) {
+    if (!cfg || !count || !backend || env->GetArrayLength(cfg) < kConfigInts ||
+        env->GetArrayLength(count) < 1 || env->GetArrayLength(backend) < 1 || capacity < 0)
+        return TESSERA_ERROR_INVALID_ARGUMENT;
+    if (capacity > 0 &&
+        (!ints || !ids || env->GetArrayLength(ints) < capacity * 12 || env->GetArrayLength(ids) < capacity))
+        return TESSERA_ERROR_INVALID_ARGUMENT;
+    jint v[kConfigInts];
+    env->GetIntArrayRegion(cfg, 0, kConfigInts, v);
+    const TesseraContextConfig c = configFrom(v, TESSERA_NULL_HANDLE);
+    std::vector<TesseraConfigInfo> list(static_cast<std::size_t>(capacity > 0 ? capacity : 1),
+                                        tesseraDefaultConfigInfo());
+    int32_t total = 0;
+    const TesseraResult r =
+        tesseraEnumerateConfigs(&c, capacity > 0 ? list.data() : nullptr, capacity, &total);
+    if (r != TESSERA_SUCCESS)
+        return r;
+    env->SetIntArrayRegion(count, 0, 1, &total);
+    const jint n = total < capacity ? total : capacity;
+    for (jint i = 0; i < n; ++i) {
+        const TesseraConfigInfo& f = list[static_cast<std::size_t>(i)];
+        const jint row[12] = {static_cast<jint>(f.index),
+                              f.redBits,
+                              f.greenBits,
+                              f.blueBits,
+                              f.alphaBits,
+                              f.depthBits,
+                              f.stencilBits,
+                              f.samples,
+                              static_cast<jint>(f.flags),
+                              static_cast<jint>(f.caveats),
+                              static_cast<jint>(f.accelerated),
+                              static_cast<jint>(f.relaxed)};
+        env->SetIntArrayRegion(ints, i * 12, 12, row);
+        const jlong id = static_cast<jlong>(f.nativeId);
+        env->SetLongArrayRegion(ids, i, 1, &id);
+    }
+    const char* name = n > 0 ? list[0].backend : "";
+    jstring s = toJString(env, name);
+    if (!s)
+        return TESSERA_ERROR_OUT_OF_MEMORY;
+    env->SetObjectArrayElement(backend, 0, s);
+    env->DeleteLocalRef(s);
+    return TESSERA_SUCCESS;
+}
+
+TESSERA_JNI(jint, nChooseWindowFormat)
+(JNIEnv* env, jclass, jintArray cfg, jint kind, jintArray ints, jlongArray ids, jobjectArray backend) {
+    if (!cfg || !ints || !ids || !backend || env->GetArrayLength(cfg) < kConfigInts ||
+        env->GetArrayLength(ints) < 2 || env->GetArrayLength(ids) < 2 || env->GetArrayLength(backend) < 1)
+        return TESSERA_ERROR_INVALID_ARGUMENT;
+    jint v[kConfigInts];
+    env->GetIntArrayRegion(cfg, 0, kConfigInts, v);
+    const TesseraContextConfig c = configFrom(v, TESSERA_NULL_HANDLE);
+    TesseraWindowFormat w = tesseraDefaultWindowFormat();
+    const TesseraResult r = tesseraChooseWindowFormat(&c, static_cast<uint32_t>(kind), &w);
+    if (r != TESSERA_SUCCESS)
+        return r;
+    const jint iv[2] = {w.depth, static_cast<jint>(w.relaxed)};
+    const jlong lv[2] = {static_cast<jlong>(w.nativeId), static_cast<jlong>(w.configId)};
+    env->SetIntArrayRegion(ints, 0, 2, iv);
+    env->SetLongArrayRegion(ids, 0, 2, lv);
+    jstring s = toJString(env, w.backend);
+    if (!s)
+        return TESSERA_ERROR_OUT_OF_MEMORY;
+    env->SetObjectArrayElement(backend, 0, s);
+    env->DeleteLocalRef(s);
+    return TESSERA_SUCCESS;
+}
+
+// The calling thread's attempt trace: 5 ints (kind, result, relaxed, version major, minor), the config id and
+// two texts (backend, detail) per step.
+TESSERA_JNI(jint, nAttempts)
+(JNIEnv* env, jclass, jint capacity, jintArray ints, jlongArray ids, jobjectArray texts, jintArray count) {
+    if (!count || env->GetArrayLength(count) < 1 || capacity < 0)
+        return TESSERA_ERROR_INVALID_ARGUMENT;
+    if (capacity > 0 && (!ints || !ids || !texts || env->GetArrayLength(ints) < capacity * 5 ||
+                         env->GetArrayLength(ids) < capacity || env->GetArrayLength(texts) < capacity * 2))
+        return TESSERA_ERROR_INVALID_ARGUMENT;
+    std::vector<TesseraAttempt> steps(static_cast<std::size_t>(capacity > 0 ? capacity : 1),
+                                      tesseraDefaultAttempt());
+    int32_t total = 0;
+    const TesseraResult r = tesseraGetAttempts(capacity > 0 ? steps.data() : nullptr, capacity, &total);
+    if (r != TESSERA_SUCCESS)
+        return r;
+    env->SetIntArrayRegion(count, 0, 1, &total);
+    const jint n = total < capacity ? total : capacity;
+    for (jint i = 0; i < n; ++i) {
+        const TesseraAttempt& a = steps[static_cast<std::size_t>(i)];
+        const jint row[5] = {static_cast<jint>(a.kind), a.result, static_cast<jint>(a.relaxed),
+                             a.versionMajor, a.versionMinor};
+        env->SetIntArrayRegion(ints, i * 5, 5, row);
+        const jlong id = static_cast<jlong>(a.configId);
+        env->SetLongArrayRegion(ids, i, 1, &id);
+        const char* parts[2] = {a.backend, a.detail};
+        for (jsize k = 0; k < 2; ++k) {
+            jstring s = toJString(env, parts[k]);
+            if (!s)
+                return TESSERA_ERROR_OUT_OF_MEMORY;
+            env->SetObjectArrayElement(texts, i * 2 + k, s);
+            env->DeleteLocalRef(s);
+        }
     }
     return TESSERA_SUCCESS;
 }

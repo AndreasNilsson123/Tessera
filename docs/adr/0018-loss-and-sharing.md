@@ -32,7 +32,9 @@ Status: accepted (chunk 10, ABI 0.15.0: four functions, one struct, one result c
    against the real create on every backend). To make "which backend serves a share request" decidable, every backend now answers
    `UNSUPPORTED` (not `INVALID_ARGUMENT`) for a parent of another backend, so the creation falls through to the parent's own backend.
 2. **Introspection.** `tesseraGetShareGroup`: group id, members, alive. No bookkeeping on the host's side to know what survives a loss.
-3. **Which format differences break sharing: measured.** One table per real driver (printed by the tests, recorded in `compat.md`).
+3. **Which format differences break sharing: measured.** (**Corrected in ADR 0019**: the depth rule below was an artefact of the old
+   format selection, which returned Microsoft's generic formats for a depth of 16 or 32; with ranked selection nothing breaks sharing
+   on NVIDIA, and the WGL verdict `FORMAT_MISMATCH` is no longer returned.) One table per real driver (printed by the tests, recorded in `compat.md`).
    The only break found is **NVIDIA/WGL with a different depth-buffer size** (`wglShareLists` and `wglCreateContextAttribsARB` both fail
    with a 16 or 32-bit depth against the parent's 24); stencil, multisampling, sRGB, float, alpha, the debug flag, a core profile and GL
    against ES shared. Hence the rule implemented for WGL: **when a share parent is given and its pixel format already serves the request**

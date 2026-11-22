@@ -24,9 +24,15 @@ public final class ContextInfo {
 
     private final int adapterClass;
     private final String adapter;
+    private final int relaxed;
+    private final Acceleration acceleration;
+    private final long configId;
 
     ContextInfo(int[] v, String[] s) {
         adapterClass = v.length > 14 ? v[14] : 0;
+        relaxed = v.length > 15 ? v[15] : 0;
+        acceleration = Acceleration.of(v.length > 16 ? v[16] : 0);
+        configId = v.length > 17 ? v[17] & 0xFFFFFFFFL : 0;
         adapter = s.length > 3 && s[3] != null ? s[3] : "";
         api = v[0] == 2 ? ContextConfig.Api.OPENGL_ES : ContextConfig.Api.OPENGL;
         versionMajor = v[1];
@@ -110,6 +116,24 @@ public final class ContextInfo {
      */
     public int adapterClass() {
         return adapterClass;
+    }
+
+    /**
+     * What the context does not have of what was asked, as {@link Relaxed} bits (0 = all of it). Computed from the request and what
+     * the driver reports, so it also catches a driver that grants less than the format it advertised (ABI 0.16.0).
+     */
+    public int relaxed() {
+        return relaxed;
+    }
+
+    /** Whether a GPU or the CPU renders (ABI 0.16.0). */
+    public Acceleration acceleration() {
+        return acceleration;
+    }
+
+    /** The backend's own id of the framebuffer format in use (WGL pixel format, GLX FBConfig id, EGL config id); 0 where there is none. */
+    public long configId() {
+        return configId;
     }
 
     /** The id of the GPU that served the context where the backend can tell (see {@link AdapterInfo#id()}), else "". */

@@ -17,6 +17,7 @@
 #include "core/env.hpp"
 #include "core/library.hpp"
 #include "core/log.hpp"
+#include "core/trace.hpp"
 #include "egl_api.hpp"
 #include "platform/common/arb_context.hpp"
 #include "platform/common/context_priority.hpp"
@@ -32,6 +33,7 @@ inline void releaseOtherGlxCurrent() noexcept {}
 #endif
 #include "platform/common/create_errors.hpp"
 #include "platform/common/device_select.hpp"
+#include "platform/common/format_rank.hpp"
 #include "platform/common/gl_debug.hpp"
 #include "platform/common/gl_query.hpp"
 #include "platform/common/software_renderer.hpp"
@@ -657,42 +659,6 @@ class EglContext final : public ContextObject {
 
 // ---- configuration --------------------------------------------------------------------------------
 
-std::vector<EGLint> configAttribs(const TesseraContextConfig& c, const FormatAttempt& a, bool floatColor,
-                                  EGLint surfaceBit = kPbufferBit) {
-    std::vector<EGLint> v;
-    auto add = [&v](EGLint key, EGLint value) {
-        v.push_back(key);
-        v.push_back(value);
-    };
-    add(kSurfaceType, surfaceBit);
-    EGLint renderable = kOpenGlBit;
-    if (c.api == TESSERA_API_OPENGL_ES)
-        renderable = c.versionMajor >= 3 ? kOpenGlEs3Bit : kOpenGlEs2Bit;
-    add(kRenderableType, renderable);
-    int r = c.redBits, g = c.greenBits, b = c.blueBits;
-    if (r == 0 && g == 0 && b == 0)
-        r = g = b = floatColor ? 16 : 8; // sane default for "don't care"
-    add(kRedSize, r);
-    add(kGreenSize, g);
-    add(kBlueSize, b);
-    if (c.alphaBits > 0)
-        add(kAlphaSize, c.alphaBits);
-    if (!a.relaxDepth) {
-        if (c.depthBits > 0)
-            add(kDepthSize, c.depthBits);
-        if (c.stencilBits > 0)
-            add(kStencilSize, c.stencilBits);
-    }
-    if (a.samples > 0) {
-        add(kSampleBuffers, 1);
-        add(kSamples, a.samples);
-    }
-    if (floatColor)
-        add(kColorComponentType, kColorComponentFloat);
-    v.push_back(kNone);
-    return v;
-}
-
 /* The pieces of a request that depend on extensions, resolved once per attempt to create a context. */
 struct EglPlan {
     bool srgb = false;
@@ -813,23 +779,105 @@ TesseraResult planEgl(const EglShared& sh, const TesseraContextConfig& c, EglPla
     return TESSERA_SUCCESS;
 }
 
+constexpr EGLint kConfigId = 0x3028, kConfigCaveat = 0x3027, kSlowConfig = 0x3050,
+                 kNonConformantConfig = 0x3051, kNativeVisualId = 0x302E;
+
+/* The configurations the display offers for a kind of surface, as ranking candidates (id = EGL_CONFIG_ID). */
+struct EglFormats {
+    std::vector<FormatCandidate> all;
+    std::map<int64_t, EGLConfig> handle;
+    std::map<int64_t, EGLint> visual;
+};
+
+EglFormats listConfigs(const EglShared& sh, const TesseraContextConfig& c, const EglPlan& plan,
+                       EGLint surfaceBit) {
+    const EglFns& f = sh.api->fn;
+    EglFormats out;
+    EGLint renderable = kOpenGlBit;
+    if (c.api == TESSERA_API_OPENGL_ES)
+        renderable = c.versionMajor >= 3 ? kOpenGlEs3Bit : kOpenGlEs2Bit;
+    std::vector<EGLint> attribs = {kSurfaceType, surfaceBit, kRenderableType, renderable};
+    if (plan.floatColor)
+        attribs.insert(attribs.end(), {kColorComponentType, kColorComponentFloat});
+    attribs.push_back(kNone);
+    EGLint count = 0;
+    if (!f.eglChooseConfig(sh.dpy, attribs.data(), nullptr, 0, &count) || count <= 0)
+        return out;
+    std::vector<EGLConfig> configs(static_cast<std::size_t>(count));
+    if (!f.eglChooseConfig(sh.dpy, attribs.data(), configs.data(), count, &count) || count <= 0)
+        return out;
+    const bool window = (surfaceBit & kWindowBit) != 0;
+    for (EGLint i = 0; i < count; ++i) {
+        auto attr = [&](EGLint key) {
+            EGLint v = 0;
+            f.eglGetConfigAttrib(sh.dpy, configs[static_cast<std::size_t>(i)], key, &v);
+            return static_cast<int>(v);
+        };
+        FormatCandidate fc;
+        fc.id = attr(kConfigId);
+        if (out.handle.count(fc.id))
+            continue;
+        fc.red = attr(kRedSize);
+        fc.green = attr(kGreenSize);
+        fc.blue = attr(kBlueSize);
+        fc.alpha = attr(kAlphaSize);
+        fc.depth = attr(kDepthSize);
+        fc.stencil = attr(kStencilSize);
+        fc.samples = attr(kSamples);
+        fc.floatColor = plan.floatColor;
+        fc.doubleBuffer = window; // a window surface renders to a back buffer and swaps; pbuffers do not
+        const int caveat = attr(kConfigCaveat);
+        if (caveat == kSlowConfig)
+            fc.caveats |= TESSERA_CAVEAT_SLOW;
+        else if (caveat == kNonConformantConfig)
+            fc.caveats |= TESSERA_CAVEAT_NON_CONFORMANT;
+        const int visual = attr(kNativeVisualId);
+        fc.nativeVisual = visual != 0;
+        out.handle[fc.id] = configs[static_cast<std::size_t>(i)];
+        out.visual[fc.id] = visual;
+        out.all.push_back(fc);
+    }
+    return out;
+}
+
+/* The request against what the display offers. sRGB is a property of the surface in EGL, not of the config,
+ * so it is not part of this choice (the surface step tries it and, best effort, drops it). */
+void rankEglConfigs(const EglShared& sh, const TesseraContextConfig& c, const EglPlan& plan,
+                    EGLint surfaceBit, EglFormats& formats, std::vector<RankedFormat>& ranked,
+                    std::string& why) {
+    formats = listConfigs(sh, c, plan, surfaceBit);
+    FormatWish wish =
+        makeWish(c, plan.samples, false, (surfaceBit & kWindowBit) && (c.flags & TESSERA_FLAG_DOUBLE_BUFFER));
+    wish.stereo = false; // not available through EGL; planEgl has already refused or dropped it
+    ranked = rankFormats(wish, formats.all);
+    if (ranked.empty())
+        why = explainNoFormat(wish, formats.all);
+}
+
 TesseraResult chooseConfig(const EglShared& sh, const TesseraContextConfig& c, const EglPlan& plan,
                            EGLConfig& out) {
-    const EglFns& f = sh.api->fn;
-    const bool strict = c.fallback == TESSERA_FALLBACK_STRICT;
-    for (const FormatAttempt& a : formatAttempts(plan.samples, false, strict)) {
-        const std::vector<EGLint> attribs = configAttribs(c, a, plan.floatColor);
-        EGLConfig configs[32] = {};
-        EGLint count = 0;
-        if (f.eglChooseConfig(sh.dpy, attribs.data(), configs, 32, &count) && count > 0) {
-            out = configs[0]; // EGL sorts best-first
-            if (a.samples != plan.samples || a.relaxDepth)
-                logf(TESSERA_LOG_INFO, "EGL: config relaxed (samples %d->%d, depth relaxed %d)", c.samples,
-                     a.samples, a.relaxDepth);
-            return TESSERA_SUCCESS;
-        }
+    EglFormats formats;
+    std::vector<RankedFormat> ranked;
+    std::string why;
+    rankEglConfigs(sh, c, plan, kPbufferBit, formats, ranked, why);
+    if (ranked.empty()) {
+        traceConfig(TESSERA_ERROR_NO_MATCHING_CONFIG, 0, 0, why);
+        return fail(TESSERA_ERROR_NO_MATCHING_CONFIG,
+                    "no EGL config matches the requested configuration: " + why);
     }
-    return fail(TESSERA_ERROR_NO_MATCHING_CONFIG, "no EGL config matches the requested configuration");
+    const std::size_t at = c.configIndex != 0 ? c.configIndex - 1 : 0;
+    if (at >= ranked.size()) {
+        traceConfig(TESSERA_ERROR_NO_MATCHING_CONFIG, 0, 0,
+                    "configIndex is beyond the formats that serve the request");
+        return fail(TESSERA_ERROR_NO_MATCHING_CONFIG,
+                    "configIndex is beyond the formats that serve the request");
+    }
+    out = formats.handle[ranked[at].format.id];
+    traceConfig(TESSERA_SUCCESS, static_cast<uint64_t>(ranked[at].format.id), ranked[at].missing, "");
+    if (ranked[at].missing)
+        logf(TESSERA_LOG_INFO, "EGL: config %lld relaxed (gives up 0x%x of the request)",
+             static_cast<long long>(ranked[at].format.id), ranked[at].missing);
+    return TESSERA_SUCCESS;
 }
 
 TesseraResult createNativeContext(EglShared& sh, EglContext& ctx, const TesseraContextConfig& c,
@@ -857,6 +905,7 @@ TesseraResult createNativeContext(EglShared& sh, EglContext& ctx, const TesseraC
                                  return true;
                              }
                              lastError = f.eglGetError();
+                             traceNote(eglErrorText("eglCreateContext refused the version", lastError));
                              return false;
                          });
     if (made)
@@ -893,6 +942,7 @@ bool queryInfo(const EglShared& sh, const EglContext& ctx, bool wantSrgb, Tesser
     info.depthBits = attr(kDepthSize);
     info.stencilBits = attr(kStencilSize);
     info.samples = attr(kSamples);
+    info.configId = static_cast<uint32_t>(attr(kConfigId));
     if (sh.has("EGL_EXT_pixel_format_float") && attr(kColorComponentType) == kColorComponentFloat)
         flags |= TESSERA_FLAG_FLOAT_COLOR;
     if (wantSrgb && ctx.surface) {
@@ -942,51 +992,69 @@ TesseraResult createWindowSurface(EglShared& sh, EglContext& ctx, const TesseraC
     }
 
     EGLint lastError = 0;
-    // sRGB cannot be asked for in the config: try the sRGB surface first, then (best effort) without.
+    EglFormats formats;
+    std::vector<RankedFormat> ranked;
+    std::string why;
+    rankEglConfigs(sh, c, plan, kWindowBit, formats, ranked, why);
+    if (ranked.empty()) {
+        traceConfig(TESSERA_ERROR_NO_MATCHING_CONFIG, 0, 0, why);
+        return fail(TESSERA_ERROR_NO_MATCHING_CONFIG, "no EGL config can render into windows: " + why);
+    }
+    std::size_t first = 0, last = ranked.size();
+    if (c.configIndex != 0) {
+        if (c.configIndex > ranked.size())
+            return fail(TESSERA_ERROR_NO_MATCHING_CONFIG,
+                        "configIndex is beyond the formats that serve the request");
+        first = c.configIndex - 1;
+        last = first + 1;
+    }
+    // sRGB cannot be asked for in the config: try the sRGB surface first, then (best effort) without. The
+    // ranked configurations are tried in order until the window accepts one (X11 needs the visual to match).
     for (int srgbPass = plan.srgb ? 0 : 1; srgbPass < 2; ++srgbPass) {
         const bool wantSrgb = srgbPass == 0;
-        for (const FormatAttempt& a : formatAttempts(plan.samples, false, strict)) {
-            const std::vector<EGLint> attribs = configAttribs(c, a, plan.floatColor, kWindowBit);
-            EGLConfig configs[32] = {};
-            EGLint count = 0;
-            if (!f.eglChooseConfig(sh.dpy, attribs.data(), configs, 32, &count) || count <= 0)
-                continue;
-            for (EGLint i = 0; i < count; ++i) {
-                std::vector<EGLint> surfaceAttribs;
-                if (wantSrgb)
-                    surfaceAttribs = {kGlColorspace, kGlColorspaceSrgb};
-                surfaceAttribs.push_back(kNone);
-                EGLSurface surface = nullptr;
-                void* const nativeArg = wayland ? nativeWindow : static_cast<void*>(&xid);
-                if (win32) {
-                    surface = f.eglCreateWindowSurface(
-                        sh.dpy, configs[i], reinterpret_cast<void*>(static_cast<std::uintptr_t>(win.window)),
-                        surfaceAttribs.data());
-                } else if (f.eglCreatePlatformWindowSurfaceEXT) {
-                    surface = f.eglCreatePlatformWindowSurfaceEXT(sh.dpy, configs[i], nativeArg,
-                                                                  surfaceAttribs.data());
-                } else if (f.eglCreatePlatformWindowSurface) {
-                    // EGLAttrib is pointer-sized
-                    std::vector<intptr_t> wide(surfaceAttribs.begin(), surfaceAttribs.end());
-                    surface = f.eglCreatePlatformWindowSurface(sh.dpy, configs[i], nativeArg, wide.data());
-                } else {
-                    surface = f.eglCreateWindowSurface(
-                        sh.dpy, configs[i],
-                        wayland ? nativeWindow : reinterpret_cast<void*>(static_cast<std::uintptr_t>(xid)),
-                        surfaceAttribs.data());
-                }
-                if (!surface) {
-                    lastError = f.eglGetError();
-                    continue;
-                }
-                ctx.config = configs[i];
-                ctx.surface = surface;
-                ctx.windowSurface = true;
-                if (a.samples != plan.samples || a.relaxDepth)
-                    logf(TESSERA_LOG_INFO, "EGL: window config relaxed (samples %d->%d, depth relaxed %d)",
-                         c.samples, a.samples, a.relaxDepth);
-                return TESSERA_SUCCESS;
+        for (std::size_t i = first; i < last; ++i) {
+            const RankedFormat& rf = ranked[i];
+            EGLConfig config = formats.handle[rf.format.id];
+            std::vector<EGLint> surfaceAttribs;
+            if (wantSrgb)
+                surfaceAttribs = {kGlColorspace, kGlColorspaceSrgb};
+            surfaceAttribs.push_back(kNone);
+            EGLSurface surface = nullptr;
+            void* const nativeArg = wayland ? nativeWindow : static_cast<void*>(&xid);
+            if (win32) {
+                surface = f.eglCreateWindowSurface(
+                    sh.dpy, config, reinterpret_cast<void*>(static_cast<std::uintptr_t>(win.window)),
+                    surfaceAttribs.data());
+            } else if (f.eglCreatePlatformWindowSurfaceEXT) {
+                surface =
+                    f.eglCreatePlatformWindowSurfaceEXT(sh.dpy, config, nativeArg, surfaceAttribs.data());
+            } else if (f.eglCreatePlatformWindowSurface) {
+                // EGLAttrib is pointer-sized
+                std::vector<intptr_t> wide(surfaceAttribs.begin(), surfaceAttribs.end());
+                surface = f.eglCreatePlatformWindowSurface(sh.dpy, config, nativeArg, wide.data());
+            } else {
+                surface = f.eglCreateWindowSurface(
+                    sh.dpy, config,
+                    wayland ? nativeWindow : reinterpret_cast<void*>(static_cast<std::uintptr_t>(xid)),
+                    surfaceAttribs.data());
             }
+            if (!surface) {
+                lastError = f.eglGetError();
+                traceSurface(TESSERA_ERROR_NO_MATCHING_CONFIG, static_cast<uint64_t>(rf.format.id),
+                             eglErrorText(wantSrgb ? "the window refused the sRGB surface"
+                                                   : "the window refused the config",
+                                          lastError));
+                continue;
+            }
+            ctx.config = config;
+            ctx.surface = surface;
+            ctx.windowSurface = true;
+            traceSurface(TESSERA_SUCCESS, static_cast<uint64_t>(rf.format.id), "");
+            traceConfig(TESSERA_SUCCESS, static_cast<uint64_t>(rf.format.id), rf.missing, "");
+            if (rf.missing)
+                logf(TESSERA_LOG_INFO, "EGL: window config %lld relaxed (gives up 0x%x of the request)",
+                     static_cast<long long>(rf.format.id), rf.missing);
+            return TESSERA_SUCCESS;
         }
         if (wantSrgb) {
             if (strict)
@@ -1088,6 +1156,109 @@ class EglBackend final : public Backend {
             return fail(c.adapter[0] != '\0' ? TESSERA_ERROR_NO_MATCHING_CONFIG : TESSERA_ERROR_UNSUPPORTED,
                         error);
         return create(sh, c, shareWith, nullptr, out);
+    }
+
+    /* The configurations for a request on the display that would serve it (no context, no surface). */
+    TesseraResult rankedForRequest(const TesseraContextConfig& c, EGLint surfaceBit,
+                                   const std::shared_ptr<EglShared>& sh, EglFormats& formats,
+                                   std::vector<RankedFormat>& ranked, std::string& why) {
+        const EGLenum apiEnum = c.api == TESSERA_API_OPENGL_ES ? kOpenGlEsApi : kOpenGlApi;
+        if (!sh->supportsApi(apiEnum))
+            return fail(TESSERA_ERROR_UNSUPPORTED, "this EGL implementation has no such OpenGL API");
+        crossapi::EglGuard guard;
+        EglPlan plan;
+        if (TesseraResult r = planEgl(*sh, c, plan, (surfaceBit & kWindowBit) != 0); r != TESSERA_SUCCESS)
+            return r;
+        rankEglConfigs(*sh, c, plan, surfaceBit, formats, ranked, why);
+        return TESSERA_SUCCESS;
+    }
+
+    TesseraResult enumerateConfigs(const TesseraContextConfig& c,
+                                   std::vector<TesseraConfigInfo>& out) override {
+        std::string error;
+        std::string selector;
+        if (c.adapter[0] != '\0' && !eglSelectorFromAdapterId(c.adapter, selector))
+            return TESSERA_ERROR_UNSUPPORTED;
+        if (c.adapter[0] != '\0' && software_)
+            return fail(TESSERA_ERROR_UNSUPPORTED, "the software backend chooses its own device");
+        std::shared_ptr<EglShared> sh = getShared(error, selector);
+        if (!sh)
+            return fail(TESSERA_ERROR_UNSUPPORTED, error);
+        EglFormats formats;
+        std::vector<RankedFormat> ranked;
+        std::string why;
+        if (TesseraResult r = rankedForRequest(c, kPbufferBit, sh, formats, ranked, why);
+            r != TESSERA_SUCCESS)
+            return r == TESSERA_ERROR_NO_MATCHING_CONFIG ? TESSERA_SUCCESS : r;
+        for (const RankedFormat& rf : ranked) {
+            TesseraConfigInfo info = tesseraDefaultConfigInfo();
+            info.nativeId = static_cast<uint64_t>(rf.format.id);
+            info.redBits = rf.format.red;
+            info.greenBits = rf.format.green;
+            info.blueBits = rf.format.blue;
+            info.alphaBits = rf.format.alpha;
+            info.depthBits = rf.format.depth;
+            info.stencilBits = rf.format.stencil;
+            info.samples = rf.format.samples;
+            info.flags = rf.format.floatColor ? TESSERA_FLAG_FLOAT_COLOR : 0u;
+            info.caveats = rf.format.caveats;
+            info.relaxed = rf.missing;
+            out.push_back(info);
+        }
+        return TESSERA_SUCCESS;
+    }
+
+    /* The X visual a host gives its window so that this backend can attach to it: EGL_NATIVE_VISUAL_ID of the
+     * best window configuration (the depth is read from the visual by the host; EGL does not say it). */
+    TesseraResult chooseWindowFormat(const TesseraContextConfig& c, uint32_t kind,
+                                     TesseraWindowFormat& out) override {
+        if (kind != TESSERA_WINDOW_X11 || software_)
+            return fail(TESSERA_ERROR_UNSUPPORTED, "EGL hands out a window format for X11 windows only");
+        if (c.adapter[0] != '\0')
+            return fail(TESSERA_ERROR_UNSUPPORTED, "a window's GPU is the window system's");
+        const EglApi* api = eglApi();
+        if (!api)
+            return fail(TESSERA_ERROR_UNSUPPORTED, "libEGL is not available on this system");
+        std::string error;
+        void* nativeDisplay = x11Display(error, std::string());
+        if (!nativeDisplay)
+            return fail(TESSERA_ERROR_UNSUPPORTED, error);
+        std::shared_ptr<EglShared> sh;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            const auto key = std::make_pair(static_cast<uint32_t>(TESSERA_WINDOW_X11),
+                                            reinterpret_cast<std::uintptr_t>(nativeDisplay));
+            auto it = windowDisplays_.find(key);
+            if (it == windowDisplays_.end()) {
+                auto s = std::make_shared<EglShared>();
+                s->api = api;
+                if (!s->openNative(kPlatformX11, nativeDisplay, "x11", error))
+                    return fail(TESSERA_ERROR_UNSUPPORTED, error);
+                it = windowDisplays_.emplace(key, std::move(s)).first;
+            }
+            sh = it->second;
+        }
+        EglFormats formats;
+        std::vector<RankedFormat> ranked;
+        std::string why;
+        if (TesseraResult r = rankedForRequest(c, kWindowBit, sh, formats, ranked, why); r != TESSERA_SUCCESS)
+            return r;
+        std::vector<const RankedFormat*> withVisual;
+        for (const RankedFormat& rf : ranked)
+            if (rf.format.nativeVisual)
+                withVisual.push_back(&rf);
+        if (withVisual.empty())
+            return fail(TESSERA_ERROR_NO_MATCHING_CONFIG,
+                        "no EGL config with a native visual matches the requested configuration: " + why);
+        const std::size_t at = c.configIndex != 0 ? c.configIndex - 1 : 0;
+        if (at >= withVisual.size())
+            return fail(TESSERA_ERROR_NO_MATCHING_CONFIG,
+                        "configIndex is beyond the formats that serve the request");
+        out.nativeId = static_cast<uint64_t>(formats.visual[withVisual[at]->format.id]);
+        out.configId = static_cast<uint64_t>(withVisual[at]->format.id);
+        out.relaxed = withVisual[at]->missing;
+        out.depth = 0; // EGL does not say; XGetVisualInfo does
+        return TESSERA_SUCCESS;
     }
 
     /* A caller's X11 window (through our own connection to its server) or Wayland surface (on the caller's

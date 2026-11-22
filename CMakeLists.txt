@@ -52,6 +52,7 @@ set(TESSERA_CORE_SOURCES
     src/core/log.cpp
     src/core/runtime.cpp
     src/core/thread_affinity.cpp
+    src/core/trace.cpp
     src/core/version.cpp
     src/platform/builtin.cpp
     src/platform/common/arb_context.cpp

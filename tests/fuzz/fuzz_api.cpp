@@ -101,7 +101,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     setup();
     if (size == 0)
         return 0;
-    const uint8_t selector = data[0] % 15;
+    const uint8_t selector = data[0] % 17;
     ++data;
     --size;
     // Real handles are needed to reach the code behind the handle check: keep a few contexts alive.
@@ -252,6 +252,30 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         if (tesseraRecreateContextWithPolicy((h & 4) ? live[1] : h, static_cast<uint32_t>(h >> 40) & 7, &made,
                                              (h & 8) ? &flags : nullptr) == TESSERA_SUCCESS)
             tesseraDestroyContext(made);
+        break;
+    }
+    case 15: { // the format entry points: any config image, any capacity, stride and structure size
+        const uint64_t h = take64(data, size);
+        const Exact e(data, size);
+        const auto* cfg = reinterpret_cast<const TesseraContextConfig*>(e.data.get());
+        if (size < sizeof(uint32_t))
+            return 0;
+        const int32_t cap = static_cast<int32_t>(h & 3);
+        const uint32_t stride = 4 + static_cast<uint32_t>((h >> 8) % (sizeof(TesseraConfigInfo) + 40));
+        std::vector<unsigned char> arr(static_cast<std::size_t>(cap > 0 ? cap : 1) * stride + 8, 0);
+        std::memcpy(arr.data(), &stride, sizeof stride);
+        int32_t count = 0;
+        tesseraEnumerateConfigs(
+            cfg, (h & 4) && cap > 0 ? reinterpret_cast<TesseraConfigInfo*>(arr.data()) : nullptr, cap,
+            (h & 8) ? &count : nullptr);
+        TesseraWindowFormat wf = tesseraDefaultWindowFormat();
+        wf.structSize = static_cast<uint32_t>(h >> 16) % (sizeof wf + 1);
+        tesseraChooseWindowFormat(cfg, static_cast<uint32_t>(h >> 24) & 7, (h & 16) ? &wf : nullptr);
+        const uint32_t astride = 4 + static_cast<uint32_t>((h >> 32) % (sizeof(TesseraAttempt) + 40));
+        std::vector<unsigned char> att(static_cast<std::size_t>(cap > 0 ? cap : 1) * astride + 8, 0);
+        std::memcpy(att.data(), &astride, sizeof astride);
+        tesseraGetAttempts((h & 32) && cap > 0 ? reinterpret_cast<TesseraAttempt*>(att.data()) : nullptr, cap,
+                           (h & 64) ? &count : nullptr);
         break;
     }
     default: { // result strings and the last error text

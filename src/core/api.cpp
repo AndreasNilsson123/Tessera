@@ -5,10 +5,12 @@
 
 #include <cstddef>
 #include <cstring>
+#include <vector>
 
 #include "boundary.hpp"
 #include "config.hpp"
 #include "runtime.hpp"
+#include "trace.hpp"
 
 using namespace tessera;
 
@@ -400,6 +402,95 @@ TESSERA_API TesseraResult TESSERA_CALL tesseraProbe(const TesseraContextConfig* 
         full.structSize = callerSize < sizeof full ? callerSize : static_cast<uint32_t>(sizeof full);
         std::memcpy(outReport, &full, full.structSize);
         return result;
+    });
+}
+
+TESSERA_API TesseraResult TESSERA_CALL tesseraEnumerateConfigs(const TesseraContextConfig* config,
+                                                               TesseraConfigInfo* out, int32_t capacity,
+                                                               int32_t* outCount) {
+    return guarded([&]() -> TesseraResult {
+        if (!outCount)
+            return fail(TESSERA_ERROR_INVALID_ARGUMENT, "outCount is NULL");
+        *outCount = 0;
+        if (capacity < 0)
+            return fail(TESSERA_ERROR_INVALID_ARGUMENT, "capacity is negative");
+        if (capacity > 0 && !out)
+            return fail(TESSERA_ERROR_INVALID_ARGUMENT, "out is NULL but capacity is not zero");
+        TesseraContextConfig normalized;
+        if (TesseraResult r = normalizeConfig(config, normalized); r != TESSERA_SUCCESS)
+            return r;
+        std::vector<TesseraConfigInfo> all;
+        if (TesseraResult r = Runtime::instance().enumerateConfigs(normalized, all); r != TESSERA_SUCCESS)
+            return r;
+        *outCount = static_cast<int32_t>(all.size());
+        if (!out || capacity <= 0)
+            return TESSERA_SUCCESS;
+        const uint32_t stride = out[0].structSize;
+        if (stride < offsetof(TesseraConfigInfo, flags))
+            return fail(TESSERA_ERROR_INVALID_ARGUMENT,
+                        "out[0].structSize is not set (or smaller than the first fields)");
+        const std::size_t n =
+            all.size() < static_cast<std::size_t>(capacity) ? all.size() : static_cast<std::size_t>(capacity);
+        for (std::size_t i = 0; i < n; ++i) {
+            unsigned char* slot = reinterpret_cast<unsigned char*>(out) + i * stride;
+            TesseraConfigInfo full = all[i];
+            full.structSize = stride;
+            std::memcpy(slot, &full, stride < sizeof full ? stride : sizeof full);
+        }
+        return TESSERA_SUCCESS;
+    });
+}
+
+TESSERA_API TesseraResult TESSERA_CALL tesseraChooseWindowFormat(const TesseraContextConfig* config,
+                                                                 uint32_t windowKind,
+                                                                 TesseraWindowFormat* outFormat) {
+    return guarded([&]() -> TesseraResult {
+        if (!outFormat)
+            return fail(TESSERA_ERROR_INVALID_ARGUMENT, "outFormat is NULL");
+        const uint32_t callerSize = outFormat->structSize;
+        if (callerSize < sizeof(uint32_t) * 2)
+            return fail(TESSERA_ERROR_INVALID_ARGUMENT, "outFormat->structSize not set");
+        TesseraContextConfig normalized;
+        if (TesseraResult r = normalizeConfig(config, normalized); r != TESSERA_SUCCESS)
+            return r;
+        TesseraWindowFormat full = tesseraDefaultWindowFormat();
+        if (TesseraResult r = Runtime::instance().chooseWindowFormat(normalized, windowKind, full);
+            r != TESSERA_SUCCESS)
+            return r;
+        full.structSize = callerSize < sizeof full ? callerSize : static_cast<uint32_t>(sizeof full);
+        std::memcpy(outFormat, &full, full.structSize);
+        return TESSERA_SUCCESS;
+    });
+}
+
+TESSERA_API TesseraResult TESSERA_CALL tesseraGetAttempts(TesseraAttempt* out, int32_t capacity,
+                                                          int32_t* outCount) {
+    return guarded([&]() -> TesseraResult {
+        if (!outCount)
+            return fail(TESSERA_ERROR_INVALID_ARGUMENT, "outCount is NULL");
+        const int total = traceCount();
+        *outCount = total;
+        if (capacity < 0)
+            return fail(TESSERA_ERROR_INVALID_ARGUMENT, "capacity is negative");
+        if (capacity > 0 && !out)
+            return fail(TESSERA_ERROR_INVALID_ARGUMENT, "out is NULL but capacity is not zero");
+        if (!out || capacity <= 0 || total == 0)
+            return TESSERA_SUCCESS;
+        const uint32_t stride = out[0].structSize;
+        if (stride < offsetof(TesseraAttempt, backend))
+            return fail(TESSERA_ERROR_INVALID_ARGUMENT,
+                        "out[0].structSize is not set (or smaller than the first fields)");
+        std::vector<TesseraAttempt> steps(static_cast<std::size_t>(total));
+        traceCopy(steps.data(), total);
+        const int n = total < capacity ? total : capacity;
+        for (int i = 0; i < n; ++i) {
+            unsigned char* slot =
+                reinterpret_cast<unsigned char*>(out) + static_cast<std::size_t>(i) * stride;
+            TesseraAttempt full = steps[static_cast<std::size_t>(i)];
+            full.structSize = stride;
+            std::memcpy(slot, &full, stride < sizeof full ? stride : sizeof full);
+        }
+        return TESSERA_SUCCESS;
     });
 }
 
