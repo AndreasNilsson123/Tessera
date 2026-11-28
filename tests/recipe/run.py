@@ -35,10 +35,15 @@ class Failure(Exception):
     pass
 
 
+def env_key(env, name):
+    """The key of `name` in an environment dict, whatever its case (Windows says `Path`, a Developer Command Prompt too)."""
+    return next((k for k in env if k.upper() == name.upper()), name)
+
+
 def run(what, argv, cwd, env=None, expect=None):
     print("recipe: " + what, flush=True)
     if env is not None:  # on Windows the program is looked up on OUR path, not on the PATH of the environment it is given
-        found = shutil.which(argv[0], path=env.get("PATH"))
+        found = shutil.which(argv[0], path=env.get(env_key(env, "PATH")))
         argv = [found or argv[0]] + argv[1:]
     p = subprocess.run(argv, cwd=cwd, env=env, capture_output=True, text=True, errors="replace")
     out = (p.stdout or "") + (p.stderr or "")
@@ -203,7 +208,8 @@ def main(argv):
         run_env = dict(env)
         run_env["LD_LIBRARY_PATH"] = out_dir + os.pathsep + run_env.get("LD_LIBRARY_PATH", "")
         run_env["DYLD_LIBRARY_PATH"] = out_dir + os.pathsep + run_env.get("DYLD_LIBRARY_PATH", "")
-        run_env["PATH"] = out_dir + os.pathsep + run_env.get("PATH", "")
+        path_key = env_key(run_env, "PATH")
+        run_env[path_key] = out_dir + os.pathsep + run_env.get(path_key, "")
         if args.expect_backends is not None:
             run_env["TESSERA_EXPECT_BACKENDS"] = args.expect_backends
             run_env["TESSERA_EXPECT_NO_ENV"] = "1" if any(d == "TESSERA_NO_ENV" for d in args.define) else "0"

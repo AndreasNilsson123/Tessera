@@ -288,24 +288,35 @@ jobs:
   # (except x86 on Windows, which runs under the 64-bit OS). A target that cannot be built here fails the job: a skip would let the
   # table in docs/sdk.md claim a row nobody built.
   cross-linux:
-    name: other Linux targets (aarch64 cross, 32-bit) and the strict warning sets
+    name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The 32-bit libraries and the aarch64 cross compiler cannot be installed side by side on the runner (gcc-multilib is
+          # not installable next to the cross packages), so they are separate legs.
+          - name: Linux aarch64 (cross) and the strict warning sets
+            packages: g++-aarch64-linux-gnu clang
+            tests: "recipe_gcc_aarch64|recipe_gcc_strict|recipe_clang_strict|recipe_gcc_no_rtti|recipe_clang_no_rtti"
+          - name: Linux x86 32-bit
+            packages: g++-multilib
+            tests: "recipe_gcc_m32"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Install the cross compiler, 32-bit C++ libraries and clang
+      - name: Install the compilers and libraries of this leg
         run: |
           sudo apt-get update
-          sudo apt-get install -y g++-aarch64-linux-gnu g++-multilib clang
+          sudo apt-get install -y ${{ matrix.packages }}
       - name: Configure (registers the tests)
         run: cmake --preset ci
-      - name: Build for aarch64 and 32-bit x86, and under the strict sets
+      - name: Build and test
         shell: bash
         run: |
-          ctest --test-dir build/ci -R "recipe_gcc_aarch64|recipe_gcc_m32|recipe_gcc_strict|recipe_clang_strict|recipe_gcc_no_rtti|recipe_clang_no_rtti" \
-            --output-on-failure | tee ctest.log
+          ctest --test-dir build/ci -R "${{ matrix.tests }}" --output-on-failure | tee ctest.log
           if grep -q "Skipped" ctest.log; then echo "a target was skipped: its tools are missing on this runner" >&2; exit 1; fi
 
   cross-windows:
