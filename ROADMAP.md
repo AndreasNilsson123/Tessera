@@ -67,6 +67,7 @@ Phases 0-9 are **built and tested on the one machine this was developed on** (Wi
 | post-9 Driver features | context priority, EGL device selection by UUID, `XInitThreads` detection (ABI 0.11.0) | ADR 0013 |
 | post-9 Other toolkits' windows | `tesseraCreateContextForNativeWindow`, Wayland and X11 windows through EGL, `tesseraResizeWindow` (ABI 0.12.0) | ADR 0014 |
 | 12 Selection depth | **Planned, not started:** format ranking and enumeration, relaxation and acceleration reporting, quirk table, adapter inventory, attempt trace | see Phase 12 |
+| 13 Source SDK | **Planned, not started:** source manifest, an embeddable build, compile-time backend/feature switches and symbol prefix, porting guide and conformance suite, a source archive proven by a clean-directory CI build (no prebuilt binaries) | see Phase 13 |
 
 Verified here: WGL (NVIDIA), GLX and EGL (Mesa), Java JNI+FFM on Windows (JavaFX D3D and software pipelines), Java JNI on Linux (JavaFX software **and OpenGL/es2** pipelines, LWJGL; Mesa D3D12 via WSLg and llvmpipe), ASan/UBSan/TSan on everything that needs no GPU.
 
@@ -344,6 +345,185 @@ Items 1, 3, 4, 5, 6, 7 and 8 together are the **0.10.0** ABI batch: do the ABI-t
 
 ---
 
+## Phase 13 — Source SDK (build the core into your own project)
+
+Goal: let others take Tessera's **source** and build it for the platforms *they* support, instead of consuming our
+prebuilt libraries. The SDK is a source distribution plus the machinery that makes it safe to embed: a manifest,
+a build that behaves when vendored, compile-time switches for what to include, a way to add a platform, and CI that
+proves the archive builds from a clean directory. We publish **no binaries** as part of it.
+
+Why this is cheap for Tessera, and where it is not (read from the tree, not assumed):
+
+- Tessera has **no third-party dependencies** and the whole library is about 68 files / 11k lines. GL, EGL, X11 and
+  CGL are reached through `dlopen` / `LoadLibrary`, so an embedder needs no GL or X11 development packages; the
+  only link-time needs are `gdi32`/`user32` (Windows), `dl` and threads.
+- `tessera_export.h` is hand-written and `TESSERA_STATIC` already exists, so a static build with a clean C ABI works
+  today.
+- Not yet embeddable as-is: the root `CMakeLists.txt` sets **process-wide CMake state** (`CMAKE_CXX_STANDARD`,
+  `CMAKE_POSITION_INDEPENDENT_CODE`, visibility presets, `include(CTest)`) that leaks into any parent project that
+  `add_subdirectory`s it, and the source list lives only inside that file; backends are chosen by `WIN32`/`UNIX`
+  checks rather than by the embedder; `env.cpp` lets `TESSERA_*` environment variables steer a shipped product;
+  and the backends use `dynamic_pointer_cast`, so RTTI is a hidden requirement.
+
+Rules for every item: nothing here may change the C ABI's behaviour; a feature that is compiled out still exports
+its symbol and returns `TESSERA_ERROR_UNSUPPORTED` (the ABI check must pass on every configuration). Every recipe
+we document is built by CI from the SDK archive, never from the full repository.
+
+### 13.1 One list of sources
+
+- [ ] **A machine-readable source manifest** (`cmake/sources.json` or similar): every file under `src/` and
+  `include/`, tagged by component (core, WGL, GLX, EGL, CGL, software, quirks, JNI glue, diag tool). The root
+  `CMakeLists.txt` stops listing files inline and reads the manifest; the SDK generator and any non-CMake recipe read
+  the same file.
+- [ ] **A test that the manifest is complete**: ctest fails if a file under `src/` is missing from the manifest or
+  the manifest names a file that does not exist (the alternative is a vendored copy that silently builds without a
+  backend).
+- [ ] **A public/private line that is enforced:** only `include/tessera/` is public; everything under `src/` is
+  private and may change in any release. State it in `docs/sdk.md` and in the archive's README.
+
+### 13.2 A build that behaves when vendored
+
+- [ ] **No leakage into the parent build.** Move the global `CMAKE_*` settings in the root file to per-target
+  properties (`CXX_STANDARD`, `POSITION_INDEPENDENT_CODE`, visibility) and guard `include(CTest)`, tests, tools,
+  Java and install rules behind `PROJECT_IS_TOP_LEVEL`. Test: a parent project that sets its own C++ standard,
+  visibility and warning flags builds Tessera without any of them changing.
+- [ ] **A tiny entry point for embedders**, e.g. `cmake/tessera-embed.cmake`, that defines one target
+  `Tessera::tessera` from the manifest with *only* the library (no tests, tools, install, packaging). Works through
+  `add_subdirectory`, `FetchContent` and `ExternalProject`.
+- [ ] **A recipe with no CMake at all**: the exact compiler lines for MSVC, gcc and clang (defines, include
+  directories, C++17, per-platform libraries), generated from the manifest and tested by actually running them in CI.
+  This is what makes Bazel/Meson/Gradle/Xcode/MSBuild ports mechanical.
+- [ ] **Optional unity build** (one generated translation unit per backend and one for the core) for embedders with
+  awkward build systems or very slow link steps. Needs a check for anonymous-namespace/ODR clashes between files
+  (each backend has its own namespace today, so it is likely fine, but unproven); the CI job that builds it also
+  runs the software-backend smoke test.
+- [ ] **Offline and deterministic.** The core build fetches nothing and generates nothing; the same source and
+  flags give the same object content on a second run (extends the reproducible-release work to the SDK).
+
+### 13.3 Compile-time switches for what gets included
+
+Today the platform decides; the embedder should.
+
+- [ ] **Backend selection**: `TESSERA_WITH_WGL`, `_GLX`, `_EGL`, `_CGL`, `_SOFTWARE` (defaulting to what the target
+  platform supports). A product for one platform or one driver family compiles only that; a locked-down platform can
+  leave out X11 entirely. `platform/builtin.cpp` registers exactly what was compiled.
+- [ ] **Feature trimming**, each switch independently testable: window attach, adapter selection (the DXGI
+  dependency on Windows), diagnostics/trace, the quirk table, the context pool. Compiled-out entry points return
+  `UNSUPPORTED` and `tesseraGetBuildInfo` (new, **ABI**) tells the host what this build contains (backends,
+  features, source-SDK version, ABI version) so a host can adapt instead of failing late.
+- [ ] **Environment policy**: `TESSERA_NO_ENV` removes every `TESSERA_*` environment override (`TESSERA_BACKEND`,
+  `TESSERA_EGL_PLATFORM`, `TESSERA_EGL_LIBRARY`, `TESSERA_QUIRKS`, …) at compile time, for products that must not
+  let the user's environment change which driver or library is loaded. The default for the shipped library does not
+  change. Tested both ways, including a test that the overrides are really inert.
+- [ ] **Loader defaults**: compile-time defaults for the library names/paths used for GL/EGL (for embedders that
+  ship their own driver libraries, e.g. a vendored ANGLE), keeping the existing absolute-path-only rules (ADR 0015).
+- [ ] **Symbol prefix**: `TESSERA_SYMBOL_PREFIX` renames every exported `tessera*` symbol (done in the export
+  header, not by editing sources), so two copies can live in one process — a host application with its own embedded
+  copy plus a plugin with another, or an embedded copy next to the shared library the Java binding loads. Test: two
+  differently prefixed copies in one process, each creating and destroying contexts, with a foreign context current
+  (the coexistence checklist applied to Tessera itself); also confirm nothing process-global is shared between them
+  (window class names, the X connection, `XInitThreads`).
+- [ ] **Linking modes documented and tested**: static into an executable; static into the embedder's own shared
+  library with hidden symbols; static with the C API re-exported. One short section each in `docs/sdk.md`.
+
+### 13.4 Toolchains and targets, stated honestly
+
+- [ ] **Requirements as a contract** in `docs/sdk.md`: C++17; exceptions are used internally and never cross the
+  boundary; **RTTI is currently required** by the backends. Either keep that and say so, or replace
+  `dynamic_pointer_cast` with a backend-supplied tag and make `-fno-rtti` a supported (CI-built) configuration, which
+  many embedders need. Decide and test whichever is chosen.
+- [ ] **Compile-only CI for targets we cannot run**: Windows on ARM64 and x86 (32-bit), Linux aarch64 and x86
+  (32-bit), macOS universal, MinGW-w64 and clang-cl, plus a BSD (FreeBSD) build and an Android NDK build for the EGL
+  path. These prove the code builds; they prove nothing about behaviour.
+- [ ] **A support table with three words, not one**: *tested* (ran on that target), *builds* (compiled in CI, never
+  run), *untested* (expected to work). Nothing moves to "tested" without a recorded run in `docs/compat.md`. Today:
+  Windows x64, Linux x64 and macOS are the only rows that can claim more than "builds".
+- [ ] **Embedder-strict warnings.** A CI job compiles the SDK with a stricter flag set than ours (clang with most
+  `-W` groups, MSVC `/W4 /WX` plus `/analyze`) and the public header as C99, C++11 and C++20, and with
+  `-fno-exceptions -fno-rtti` on the consumer side, so vendoring does not drown a project in warnings.
+- [ ] **Cost report**: per backend combination, the static library size and a clean build time, recorded by CI, so
+  an embedder can see what each switch buys.
+
+### 13.5 Adding a platform or a backend
+
+For a platform we do not ship (a BSD, a console, an embedded Linux, a vendor's GPU stack).
+
+- [ ] **`docs/porting.md`**: the `Backend` / `ContextObject` contract as it stands in `src/core/backend.hpp`, turned
+  into a checklist from the ADRs (save and restore the caller's current context, return `UNSUPPORTED` without side
+  effects so the next backend can try, never terminate a shared display, thread ownership, what a lost context must
+  report), with the CGL backend (a complete backend that is also compiled against a fake library) as the worked
+  example.
+- [ ] **A conformance suite a port can run**: split the backend-agnostic checks out of the current tests (attribute
+  matrix, strict/best-effort rules, share groups, loss and recreate, thread rules, foreign-context guard, fault
+  sweep) into one executable that runs against whatever backends a build registers and writes the same JSON shape
+  `tessera-diag` writes. A port is "working" when it passes or documents each skip.
+- [ ] **A registration hook that needs no edits to Tessera's files**: a compile-time list (`TESSERA_EXTRA_BACKENDS`)
+  of factory functions added to `builtin.cpp`'s order, so a downstream backend lives in the embedder's tree.
+  **This is a C++ source interface, not part of the C ABI:** it is not exported from shared builds, carries its own
+  version number (`TESSERA_BACKEND_API_VERSION`), and may change between minor versions; say so in the header.
+- [ ] **A template backend** (a minimal, compiled, tested "null"/fake backend with every virtual method documented)
+  so a port starts from something that already builds and passes the conformance suite's cheap checks.
+
+### 13.6 Producing the archive
+
+- [ ] **`scripts/make-sdk.py`** builds `tessera-<version>-sdk-src.{zip,tar.gz}` from a tag using the manifest: public
+  headers, `src/`, the embedder CMake entry point, the no-CMake recipe, `docs/sdk.md` and `docs/porting.md`,
+  `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md`, and `tessera-sdk.json` (version, ABI version, source commit, file
+  list with hashes, which optional components are included). Optional components (JNI glue, `tessera-diag`, tests,
+  conformance suite) are separate, clearly named add-ons so the minimal SDK stays small.
+- [ ] **Reproducible and checkable**: the same tag gives the same bytes; the script refuses to include a file the
+  manifest does not list or any binary; a CycloneDX SBOM of the sources accompanies it (reuse
+  `assemble-release.py`'s machinery).
+- [ ] **SDK smoke job in CI** (and `release.yml`): unpack the archive into an empty directory, **without** the rest
+  of the repository, and build it three ways (embedder CMake entry point, the plain compiler recipe, unity) on
+  Windows (MSVC), Linux (gcc and clang) and macOS; link a small C consumer; run the software-backend smoke test where
+  a software renderer exists; run `scripts/abi-check.py` against the prefix-free build and the symbol-prefix build.
+- [ ] **A release asset**, listed in `docs/releasing.md`; nothing else about the existing prebuilt releases changes.
+- [ ] **Updating a vendored copy**: because embedders carry diffs of our source, ship a short "what changed for
+  embedders" section per release (files added/removed, new compile switches, new system libraries, backend API
+  version bumps) and keep file ordering and formatting deterministic so a vendored-copy diff stays readable.
+- [ ] **What the licence asks of a vendor**: a short plain-language note in the SDK README about keeping the licence
+  and `NOTICE` (Apache-2.0); not legal advice.
+
+### 13.7 Integration recipes (only ones CI builds)
+
+- [ ] `docs/sdk.md`, one section each, all exercised by the SDK smoke job: (a) CMake `FetchContent`; (b) vendored
+  directory plus `add_subdirectory`; (c) plain MSVC / gcc / clang command lines; (d) static into a game-engine-style
+  plugin DLL or shared object with `TESSERA_SYMBOL_PREFIX`; (e) a Gradle/CMake native module that embeds the core and
+  the optional JNI glue into the application's *own* native library (the Java bindings today assume Tessera's
+  library; this removes that assumption); (f) manifest-driven snippets for Meson and Bazel, **only if** someone
+  needs them and CI builds them.
+- [ ] Out of scope on purpose: package-manager integration for the SDK itself (the existing vcpkg and Conan ports
+  stay the binary route), a Tessera-owned build system, and any promise about a platform marked "builds".
+
+### Decisions for the owner
+
+- [ ] Does the SDK promise a C++ extension surface (13.5), or only the C API plus a documented-as-unstable backend
+  hook? Recommendation: the latter, versioned separately.
+- [ ] Default for `TESSERA_NO_ENV` in the SDK: off (same behaviour as the shipped library) with a prominent note.
+  Recommendation: off.
+- [ ] Is `-fno-rtti` a supported configuration (13.4)? Recommendation: yes, if the change is a small tag instead of
+  `dynamic_pointer_cast`; otherwise document RTTI as required.
+- [ ] Does the SDK gate 1.0? Recommendation: **no**, apart from `tesseraGetBuildInfo` (the one ABI addition), which
+  should join the pre-freeze ABI batch; the rest is build and packaging work that does not touch the frozen surface.
+- [ ] Where the archive is hosted and what it is called (same naming decision as 10.5).
+
+### Suggested order
+
+| Order | Item | Why first | Touches ABI | Needs |
+|---|---|---|---|---|
+| 1 | 13.1 manifest + completeness test | everything else reads it | no | nothing |
+| 2 | 13.2 no leakage into the parent build, embed entry point | the part most likely to fail an embedder on day one | no | nothing |
+| 3 | 13.6 `make-sdk.py` + SDK smoke job (Windows/Linux/macOS) | proves the archive builds with nothing else around | no | CI |
+| 4 | 13.3 backend and feature switches, `TESSERA_NO_ENV`, loader defaults | the embedder's control over what ships | `tesseraGetBuildInfo` only | nothing |
+| 5 | 13.3 symbol prefix + two-copies test | needed before anyone embeds next to another copy | no | nothing |
+| 6 | 13.4 requirements contract, RTTI decision, strict-warning job | turns "builds for me" into a stated promise | no | one owner decision |
+| 7 | 13.7 recipes | only the ones CI already builds | no | steps 1-5 |
+| 8 | 13.5 porting guide, conformance suite, extra-backend hook | the part that enables new platforms; largest effort | no | other hardware to prove it |
+| 9 | 13.4 cross-compile jobs (ARM64, 32-bit, MinGW, BSD, Android) | "builds" rows; cheap once the recipe exists | no | CI only |
+
+---
+
 ## Next chunks (planned 2026-11-19)
 
 Phases 10 and 11 above are the backlog; this is the order to work through it. Each chunk is a unit that can be finished, tested and committed on its own. "Needs" says what, besides this machine (Windows 11 + NVIDIA, WSL Ubuntu with Mesa) and GitHub Actions, a chunk depends on.
@@ -434,4 +614,5 @@ Suggested order: 1, 2, 4, 5 now (no outside decisions); 6 in parallel with the o
 | M4 – Hardened | 8, 9 | Done on one machine |
 | M4.5 – Selection depth | 12 (ABI batch 0.10.0) | Planned; ABI parts must precede the freeze, the rest can follow 1.0 |
 | M5 – 1.0 | 10 | Open: other hardware, a real CI run, owner decisions, then freeze |
+| M6 – Source SDK | 13 | Planned; does not gate 1.0 except `tesseraGetBuildInfo` (one ABI addition) |
 | Later | 11 | Candidates |
