@@ -67,7 +67,7 @@ Phases 0-9 are **built and tested on the one machine this was developed on** (Wi
 | post-9 Driver features | context priority, EGL device selection by UUID, `XInitThreads` detection (ABI 0.11.0) | ADR 0013 |
 | post-9 Other toolkits' windows | `tesseraCreateContextForNativeWindow`, Wayland and X11 windows through EGL, `tesseraResizeWindow` (ABI 0.12.0) | ADR 0014 |
 | 12 Selection depth | **Planned, not started:** format ranking and enumeration, relaxation and acceleration reporting, quirk table, adapter inventory, attempt trace | see Phase 12 |
-| 13 Source SDK | **Planned, not started:** source manifest, an embeddable build, compile-time backend/feature switches and symbol prefix, porting guide and conformance suite, a source archive proven by a clean-directory CI build (no prebuilt binaries) | see Phase 13 |
+| 13 Source SDK | **Started (13.1, 13.2 first half):** source manifest + completeness test, an embeddable build (`add_subdirectory` and `cmake/tessera-embed.cmake`, proven by `tests/embed`), `docs/sdk.md`. **Planned:** compile-time backend/feature switches and symbol prefix, porting guide and conformance suite, a source archive proven by a clean-directory CI build (no prebuilt binaries) | see Phase 13 |
 
 Verified here: WGL (NVIDIA), GLX and EGL (Mesa), Java JNI+FFM on Windows (JavaFX D3D and software pipelines), Java JNI on Linux (JavaFX software **and OpenGL/es2** pipelines, LWJGL; Mesa D3D12 via WSLg and llvmpipe), ASan/UBSan/TSan on everything that needs no GPU.
 
@@ -359,11 +359,13 @@ Why this is cheap for Tessera, and where it is not (read from the tree, not assu
   only link-time needs are `gdi32`/`user32` (Windows), `dl` and threads.
 - `tessera_export.h` is hand-written and `TESSERA_STATIC` already exists, so a static build with a clean C ABI works
   today.
-- Not yet embeddable as-is: the root `CMakeLists.txt` sets **process-wide CMake state** (`CMAKE_CXX_STANDARD`,
-  `CMAKE_POSITION_INDEPENDENT_CODE`, visibility presets, `include(CTest)`) that leaks into any parent project that
-  `add_subdirectory`s it, and the source list lives only inside that file; backends are chosen by `WIN32`/`UNIX`
-  checks rather than by the embedder; `env.cpp` lets `TESSERA_*` environment variables steer a shipped product;
-  and the backends use `dynamic_pointer_cast`, so RTTI is a hidden requirement.
+- Was not embeddable as-is (13.1 and 13.2 fixed the first two points on 28 Nov 2026): the root `CMakeLists.txt` called
+  `include(CTest)` (a `BUILD_TESTING` cache entry in the parent), built the tests and `tessera-diag` by default, added
+  install rules to the parent's `cmake --install` and configured CPack; its `CMAKE_CXX_STANDARD` / PIC / visibility
+  `set()`s were directory-scoped, so they did **not** reach the parent, but they overrode the embedder's own choices for
+  Tessera's targets and hid the real requirements; and the source list lived only inside that file. Still open: backends
+  are chosen by `WIN32`/`UNIX` checks rather than by the embedder; `env.cpp` lets `TESSERA_*` environment variables
+  steer a shipped product; and the backends use `dynamic_pointer_cast`, so RTTI is a hidden requirement.
 
 Rules for every item: nothing here may change the C ABI's behaviour; a feature that is compiled out still exports
 its symbol and returns `TESSERA_ERROR_UNSUPPORTED` (the ABI check must pass on every configuration). Every recipe
@@ -371,25 +373,38 @@ we document is built by CI from the SDK archive, never from the full repository.
 
 ### 13.1 One list of sources
 
-- [ ] **A machine-readable source manifest** (`cmake/sources.json` or similar): every file under `src/` and
-  `include/`, tagged by component (core, WGL, GLX, EGL, CGL, software, quirks, JNI glue, diag tool). The root
-  `CMakeLists.txt` stops listing files inline and reads the manifest; the SDK generator and any non-CMake recipe read
-  the same file.
-- [ ] **A test that the manifest is complete**: ctest fails if a file under `src/` is missing from the manifest or
-  the manifest names a file that does not exist (the alternative is a vendored copy that silently builds without a
-  backend).
-- [ ] **A public/private line that is enforced:** only `include/tessera/` is public; everything under `src/` is
-  private and may change in any release. State it in `docs/sdk.md` and in the archive's README.
+- [x] **A machine-readable source manifest**: `cmake/sources.json` lists every file under `src/` and `include/` by
+  component (`core`, `wgl`, `glx`, `egl`, `cross_api`, `cgl`; each with the platforms it is built for). The root
+  `CMakeLists.txt` and `cmake/tessera-embed.cmake` read it through `cmake/TesseraSources.cmake` (CMake re-configures when
+  it changes); `scripts/check-sources.py --list` prints the compile units for a platform. **Not in the manifest yet:** the
+  JNI glue under `bindings/java`, the diag tool and the tests (they are add-ons, to be listed when the archive generator
+  exists, 13.6).
+- [x] **A test that the manifest is complete**: ctest `sources_check` / `sources_check_selftest` (`scripts/check-sources.py`)
+  fail if a file under `src/` or `include/` is not listed, a listed file is missing, a file is listed twice, a compile
+  unit is filed as a header or the reverse, the schema is wrong, or a quoted `#include` points at a file that is not
+  listed; the self-test makes eight such mutations and requires each to be reported. Passes on Windows (MSVC) and Linux
+  (gcc, Ubuntu 22.04).
+- [~] **A public/private line that is enforced:** the manifest has a separate `public_headers` list and the check requires
+  every other file to be under `src/`; stated in `docs/sdk.md`. **Not done:** the archive's own README (13.6).
 
 ### 13.2 A build that behaves when vendored
 
-- [ ] **No leakage into the parent build.** Move the global `CMAKE_*` settings in the root file to per-target
-  properties (`CXX_STANDARD`, `POSITION_INDEPENDENT_CODE`, visibility) and guard `include(CTest)`, tests, tools,
-  Java and install rules behind `PROJECT_IS_TOP_LEVEL`. Test: a parent project that sets its own C++ standard,
-  visibility and warning flags builds Tessera without any of them changing.
-- [ ] **A tiny entry point for embedders**, e.g. `cmake/tessera-embed.cmake`, that defines one target
-  `Tessera::tessera` from the manifest with *only* the library (no tests, tools, install, packaging). Works through
-  `add_subdirectory`, `FetchContent` and `ExternalProject`.
+- [x] **No leakage into the parent build.** Language level, PIC and visibility are now properties of Tessera's own
+  targets (`tessera_apply_target_defaults`); the directory-wide `CMAKE_*` defaults, `include(CTest)`, tests, tools and
+  `TESSERA_INSTALL` (install rules, CMake package, CPack) default on only when Tessera is the top-level project, and an
+  embedded Tessera follows the parent's `BUILD_SHARED_LIBS` (static when unset). Test: `tests/embed` is a stand-in parent
+  (C++20, default visibility, PIC off, no CTest) that vendors this checkout and asserts at configure time that its own
+  settings are unchanged, no `BUILD_TESTING` cache entry and no `test_*`/`tessera-diag` targets appeared, `tessera` is
+  C++17 and static, its own target is still C++20; then builds and runs a C consumer and checks that the parent's
+  `cmake --install` installs nothing of Tessera's and CPack was not configured. Mutation-checked by hand
+  (`-DTESSERA_INSTALL=ON` installs 11 Tessera files, which the test rejects; `-DTESSERA_BUILD_TESTS=ON` creates test
+  targets, which the configure-time asserts reject). Ctest `embed_subdirectory`; passes on Windows (MSVC, VS generator)
+  and Linux (gcc, Makefiles). **Not tested:** macOS through this path; `FetchContent` (it is `add_subdirectory` underneath,
+  but no job fetches).
+- [x] **A tiny entry point for embedders**: `cmake/tessera-embed.cmake` (`include()` after `project(... C CXX)`) defines
+  `Tessera::tessera`, a static library from the manifest, with no tests, tool, Java, install or packaging, and without
+  reading or changing the caller's `CMAKE_*` settings; Tessera's warning flags are opt-in (`TESSERA_EMBED_WARNINGS`).
+  Ctest `embed_embed`, same checks and platforms as above. **Not tested:** `ExternalProject`.
 - [ ] **A recipe with no CMake at all**: the exact compiler lines for MSVC, gcc and clang (defines, include
   directories, C++17, per-platform libraries), generated from the manifest and tested by actually running them in CI.
   This is what makes Bazel/Meson/Gradle/Xcode/MSBuild ports mechanical.
@@ -512,8 +527,8 @@ For a platform we do not ship (a BSD, a console, an embedded Linux, a vendor's G
 
 | Order | Item | Why first | Touches ABI | Needs |
 |---|---|---|---|---|
-| 1 | 13.1 manifest + completeness test | everything else reads it | no | nothing |
-| 2 | 13.2 no leakage into the parent build, embed entry point | the part most likely to fail an embedder on day one | no | nothing |
+| 1 | 13.1 manifest + completeness test | everything else reads it | no | **done** |
+| 2 | 13.2 no leakage into the parent build, embed entry point | the part most likely to fail an embedder on day one | no | **done** (rest of 13.2: no-CMake recipe, unity, determinism) |
 | 3 | 13.6 `make-sdk.py` + SDK smoke job (Windows/Linux/macOS) | proves the archive builds with nothing else around | no | CI |
 | 4 | 13.3 backend and feature switches, `TESSERA_NO_ENV`, loader defaults | the embedder's control over what ships | `tesseraGetBuildInfo` only | nothing |
 | 5 | 13.3 symbol prefix + two-copies test | needed before anyone embeds next to another copy | no | nothing |

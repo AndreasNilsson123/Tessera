@@ -1,0 +1,135 @@
+{
+  "manifest_version": 1,
+  "comment": [
+    "The single list of Tessera's source files (ROADMAP 13.1). Read by CMakeLists.txt, cmake/tessera-embed.cmake, scripts/check-sources.py",
+    "and (later) the SDK archive generator. Add a file to src/ and it must be listed here: ctest 'sources_check' fails otherwise.",
+    "",
+    "public_headers: the only files a consumer includes; everything under src/ is private and may change in any release.",
+    "components[].sources: compile units. components[].files: private headers and data files they include.",
+    "components[].when: any of 'any', 'windows', 'unix' (Linux/BSD: UNIX and not APPLE), 'apple'; the component is built when one matches.",
+    "components[].separate: compiled into its own object library on every platform (to keep it under the same warnings everywhere and to",
+    "let tests run it against a fake library) but linked into the product only when 'when' matches."
+  ],
+  "public_headers": [
+    "include/tessera/tessera.h",
+    "include/tessera/tessera_export.h"
+  ],
+  "components": [
+    {
+      "name": "core",
+      "when": ["any"],
+      "sources": [
+        "src/core/api.cpp",
+        "src/core/config.cpp",
+        "src/core/env.cpp",
+        "src/core/error.cpp",
+        "src/core/library.cpp",
+        "src/core/log.cpp",
+        "src/core/runtime.cpp",
+        "src/core/thread_affinity.cpp",
+        "src/core/trace.cpp",
+        "src/core/version.cpp",
+        "src/platform/builtin.cpp",
+        "src/platform/common/arb_context.cpp",
+        "src/platform/common/gl_debug.cpp",
+        "src/platform/common/gl_query.cpp",
+        "src/platform/common/quirks.cpp"
+      ],
+      "files": [
+        "src/core/backend.hpp",
+        "src/core/boundary.hpp",
+        "src/core/config.hpp",
+        "src/core/env.hpp",
+        "src/core/error.hpp",
+        "src/core/foreign_state.hpp",
+        "src/core/handle_table.hpp",
+        "src/core/library.hpp",
+        "src/core/log.hpp",
+        "src/core/runtime.hpp",
+        "src/core/thread_affinity.hpp",
+        "src/core/trace.hpp",
+        "src/platform/common/arb_context.hpp",
+        "src/platform/common/context_priority.hpp",
+        "src/platform/common/create_errors.hpp",
+        "src/platform/common/device_select.hpp",
+        "src/platform/common/format_rank.hpp",
+        "src/platform/common/gl_debug.hpp",
+        "src/platform/common/gl_query.hpp",
+        "src/platform/common/quirks.def",
+        "src/platform/common/quirks.hpp",
+        "src/platform/common/share_format.hpp",
+        "src/platform/common/software_renderer.hpp",
+        "src/platform/common/swap_control.hpp",
+        "src/platform/common/version_negotiation.hpp"
+      ]
+    },
+    {
+      "name": "wgl",
+      "when": ["windows"],
+      "sources": [
+        "src/platform/win32/adapter.cpp",
+        "src/platform/win32/wgl_api.cpp",
+        "src/platform/win32/wgl_backend.cpp",
+        "src/platform/win32/window_host.cpp"
+      ],
+      "files": [
+        "src/platform/win32/adapter.hpp",
+        "src/platform/win32/wgl_api.hpp",
+        "src/platform/win32/wgl_backend.hpp",
+        "src/platform/win32/window_host.hpp"
+      ]
+    },
+    {
+      "name": "glx",
+      "when": ["unix"],
+      "sources": [
+        "src/platform/x11/glx_api.cpp",
+        "src/platform/x11/glx_backend.cpp"
+      ],
+      "files": [
+        "src/platform/x11/glx_api.hpp",
+        "src/platform/x11/glx_backend.hpp",
+        "src/platform/x11/x11_types.hpp"
+      ]
+    },
+    {
+      "name": "egl",
+      "comment": "On Windows this is the ANGLE / software path (ADR 0015); on Linux it is the main surfaceless/device backend.",
+      "when": ["windows", "unix"],
+      "sources": [
+        "src/platform/egl/egl_api.cpp",
+        "src/platform/egl/egl_backend.cpp"
+      ],
+      "files": [
+        "src/platform/egl/egl_api.hpp",
+        "src/platform/egl/egl_backend.hpp",
+        "src/platform/egl/egl_types.hpp"
+      ]
+    },
+    {
+      "name": "cross_api",
+      "comment": "Saving and releasing the other API's current context when GLX and EGL live in one process (Mesa allows one per thread).",
+      "when": ["unix"],
+      "sources": [
+        "src/platform/common/cross_api.cpp"
+      ],
+      "files": [
+        "src/platform/common/cross_api.hpp"
+      ]
+    },
+    {
+      "name": "cgl",
+      "when": ["apple"],
+      "separate": true,
+      "sources": [
+        "src/platform/cgl/cgl_api.cpp",
+        "src/platform/cgl/cgl_backend.cpp"
+      ],
+      "files": [
+        "src/platform/cgl/cgl_api.hpp",
+        "src/platform/cgl/cgl_backend.hpp",
+        "src/platform/cgl/cgl_types.hpp"
+      ]
+    }
+  ]
+}

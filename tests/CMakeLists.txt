@@ -15,6 +15,8 @@ if(Python3_Interpreter_FOUND)
     else()
         add_test(NAME abi_check COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/abi-check.py)
     endif()
+    add_test(NAME sources_check COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/check-sources.py)
+    add_test(NAME sources_check_selftest COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/check-sources.py --self-test)
     add_test(NAME release_check_selftest COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/release-check.py --self-test)
     add_test(NAME package_provider_selftest COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/package-provider.py --self-test)
     add_test(NAME release_check COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/release-check.py)
@@ -35,6 +37,24 @@ if(Python3_Interpreter_FOUND)
 else()
     message(STATUS "Python 3 not found: the ABI baseline and compat generator checks are not registered")
 endif()
+
+# Embedding (ROADMAP 13.2): a stand-in parent project vendors this checkout through add_subdirectory and through
+# cmake/tessera-embed.cmake, keeps its own C++ level / visibility / CTest / install, and links a C consumer. Needs no GPU.
+foreach(_embed_mode subdirectory embed)
+    add_test(NAME embed_${_embed_mode}
+        COMMAND ${CMAKE_COMMAND}
+            -DMODE=${_embed_mode}
+            -DTESSERA_ROOT=${PROJECT_SOURCE_DIR}
+            -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/embed
+            -DBIN=${CMAKE_CURRENT_BINARY_DIR}/embed-${_embed_mode}
+            -DGENERATOR=${CMAKE_GENERATOR}
+            -DCONFIG=$<CONFIG>
+            -DCC=${CMAKE_C_COMPILER}
+            -DCXX=${CMAKE_CXX_COMPILER}
+            -DPLATFORM=${CMAKE_GENERATOR_PLATFORM}
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/embed/run.cmake)
+    set_tests_properties(embed_${_embed_mode} PROPERTIES TIMEOUT 600)
+endforeach()
 
 # The public header must stay valid C99 (compiled as C, not C++).
 add_executable(test_header_c header_c.c)

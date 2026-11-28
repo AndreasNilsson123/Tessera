@@ -9,7 +9,9 @@ if(WIN32 AND TESSERA_BUILD_SHARED)
     add_custom_command(TARGET tessera-diag POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:tessera> $<TARGET_FILE_DIR:tessera-diag>)
 endif()
-install(TARGETS tessera-diag RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+if(TESSERA_INSTALL)
+    install(TARGETS tessera-diag RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+endif()
 
 if(TESSERA_BUILD_TESTS)
     # Smoke tests: the tool exits 0 when some backend can create a context and the JSON has its top-level structure. They need a

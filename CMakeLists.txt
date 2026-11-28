@@ -17,66 +17,56 @@ project(Tessera
     DESCRIPTION "OpenGL / OpenGL ES context creation library"
     LANGUAGES C CXX)
 
-include(CTest)
+# Tessera is meant to be built on its own *and* vendored into someone else's project (add_subdirectory / FetchContent, see
+# docs/sdk.md). Everything that would reach into a parent project (CTest, install and package rules, tests, tools) is therefore
+# on by default only when Tessera is the top-level project.
+if(PROJECT_IS_TOP_LEVEL)
+    include(CTest)
+    set(_tessera_default_tests ${BUILD_TESTING})
+    set(_tessera_default_shared ON)
+else()
+    set(_tessera_default_tests OFF)
+    # An embedded library follows the parent's BUILD_SHARED_LIBS (static when it says nothing).
+    if(BUILD_SHARED_LIBS)
+        set(_tessera_default_shared ON)
+    else()
+        set(_tessera_default_shared OFF)
+    endif()
+endif()
 
-option(TESSERA_BUILD_SHARED "Build Tessera as a shared library" ON)
-option(TESSERA_BUILD_TESTS "Build Tessera tests" ${BUILD_TESTING})
+option(TESSERA_BUILD_SHARED "Build Tessera as a shared library" ${_tessera_default_shared})
+option(TESSERA_BUILD_TESTS "Build Tessera tests" ${_tessera_default_tests})
 option(TESSERA_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 option(TESSERA_CLANG_TIDY "Run clang-tidy on the library sources during the build" OFF)
 option(TESSERA_BUILD_FUZZERS "Build the libFuzzer targets (clang; use the fuzz preset)" OFF)
-option(TESSERA_BUILD_TOOLS "Build the tessera-diag command-line tool" ON)
+option(TESSERA_BUILD_TOOLS "Build the tessera-diag command-line tool" ${PROJECT_IS_TOP_LEVEL})
+option(TESSERA_INSTALL "Generate install and package rules (headers, library, CMake package, CPack)" ${PROJECT_IS_TOP_LEVEL})
 option(TESSERA_TEST_HOOKS "Compile test-only hooks into the library (never in a release): TESSERA_TEST_LOSE_ON_SWAP=1 makes swapBuffers report a lost context" OFF)
 option(TESSERA_BUILD_JAVA "Build the Java bindings: JNI glue inside the library plus bindings/java (needs a JDK 11+)" OFF)
 option(TESSERA_SANITIZE "Sanitizer to enable: address, undefined, thread (or empty)" "")
 
-set(CMAKE_CXX_STANDARD 17)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_CXX_EXTENSIONS OFF)
-set(CMAKE_C_STANDARD 99)
-set(CMAKE_C_STANDARD_REQUIRED ON)
-set(CMAKE_C_EXTENSIONS OFF)
-set(CMAKE_POSITION_INDEPENDENT_CODE ON)
-# Hide everything by default; only TESSERA_API symbols are exported.
-set(CMAKE_C_VISIBILITY_PRESET hidden)
-set(CMAKE_CXX_VISIBILITY_PRESET hidden)
-set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
+# The language level, PIC and visibility of Tessera's own targets are set per target (tessera_apply_options). These directory-wide
+# defaults only serve the test and tool targets of a stand-alone build, and are never set when Tessera is a subproject.
+if(PROJECT_IS_TOP_LEVEL)
+    set(CMAKE_CXX_STANDARD 17)
+    set(CMAKE_CXX_STANDARD_REQUIRED ON)
+    set(CMAKE_CXX_EXTENSIONS OFF)
+    set(CMAKE_C_STANDARD 99)
+    set(CMAKE_C_STANDARD_REQUIRED ON)
+    set(CMAKE_C_EXTENSIONS OFF)
+    set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+    set(CMAKE_C_VISIBILITY_PRESET hidden)
+    set(CMAKE_CXX_VISIBILITY_PRESET hidden)
+    set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
+endif()
 
 include(cmake/TesseraOptions.cmake)
 
-set(TESSERA_CORE_SOURCES
-    src/core/api.cpp
-    src/core/config.cpp
-    src/core/env.cpp
-    src/core/error.cpp
-    src/core/library.cpp
-    src/core/log.cpp
-    src/core/runtime.cpp
-    src/core/thread_affinity.cpp
-    src/core/trace.cpp
-    src/core/version.cpp
-    src/platform/builtin.cpp
-    src/platform/common/arb_context.cpp
-    src/platform/common/gl_debug.cpp
-    src/platform/common/gl_query.cpp
-    src/platform/common/quirks.cpp)
-if(WIN32)
-    list(APPEND TESSERA_CORE_SOURCES
-        src/platform/win32/window_host.cpp
-        src/platform/win32/wgl_api.cpp
-        src/platform/win32/adapter.cpp
-        src/platform/win32/wgl_backend.cpp
-        # EGL on Windows is for ANGLE (OpenGL ES over D3D11): loaded only from a path the user gives (ADR 0015)
-        src/platform/egl/egl_api.cpp
-        src/platform/egl/egl_backend.cpp)
-endif()
-if(UNIX AND NOT APPLE)
-    list(APPEND TESSERA_CORE_SOURCES
-        src/platform/common/cross_api.cpp
-        src/platform/x11/glx_api.cpp
-        src/platform/x11/glx_backend.cpp
-        src/platform/egl/egl_api.cpp
-        src/platform/egl/egl_backend.cpp)
-endif()
+# The list of source files is cmake/sources.json (also read by cmake/tessera-embed.cmake, scripts/check-sources.py and the SDK
+# archive); nothing is listed here.
+include(cmake/TesseraSources.cmake)
+tessera_load_manifest("${CMAKE_CURRENT_SOURCE_DIR}")
+message(STATUS "Tessera components: ${TESSERA_COMPONENTS}")
 
 # Compiled once, shared by the public library and the white-box unit tests (which need internals that
 # the shared library deliberately does not export).
@@ -100,9 +90,7 @@ endif()
 # macOS backend (CGL). It uses only plain C++ and dlopen, no Apple headers, so it is compiled on every platform to
 # keep it under the same warnings-as-errors rules everywhere and to let tests run it against a fake library; it is only
 # linked into (and registered by) the library on Apple platforms.
-add_library(tessera_cgl OBJECT
-    src/platform/cgl/cgl_api.cpp
-    src/platform/cgl/cgl_backend.cpp)
+add_library(tessera_cgl OBJECT ${TESSERA_CGL_SOURCES})
 target_include_directories(tessera_cgl
     PUBLIC  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     PRIVATE src)
@@ -139,6 +127,8 @@ else()
     target_link_libraries(tessera INTERFACE "$<$<PLATFORM_ID:Linux>:stdc++>" "$<$<PLATFORM_ID:Darwin>:c++>")
 endif()
 add_library(Tessera::tessera ALIAS tessera)
+# The objects were compiled with Tessera's own settings; the final target carries them too, not the parent's defaults.
+tessera_apply_target_defaults(tessera)
 
 find_package(Threads REQUIRED)
 target_link_libraries(tessera PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
@@ -167,34 +157,38 @@ if(TESSERA_BUILD_JAVA)
 endif()
 
 # ---- install / find_package ------------------------------------------------
-include(GNUInstallDirs)
-include(CMakePackageConfigHelpers)
+# Off in a subproject: a parent that embeds Tessera must not find Tessera's headers and library in its own `cmake --install`, and
+# CPack must stay the parent's.
+if(TESSERA_INSTALL)
+    include(GNUInstallDirs)
+    include(CMakePackageConfigHelpers)
 
-install(TARGETS tessera EXPORT TesseraTargets
-    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
-    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
-    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
-install(DIRECTORY include/tessera DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
-install(EXPORT TesseraTargets NAMESPACE Tessera:: FILE TesseraTargets.cmake
-    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/Tessera)
-configure_package_config_file(cmake/TesseraConfig.cmake.in
-    ${CMAKE_CURRENT_BINARY_DIR}/TesseraConfig.cmake
-    INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/Tessera)
-write_basic_package_version_file(${CMAKE_CURRENT_BINARY_DIR}/TesseraConfigVersion.cmake
-    VERSION ${PROJECT_VERSION} COMPATIBILITY SameMinorVersion)
-install(FILES ${CMAKE_CURRENT_BINARY_DIR}/TesseraConfig.cmake
-              ${CMAKE_CURRENT_BINARY_DIR}/TesseraConfigVersion.cmake
-    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/Tessera)
+    install(TARGETS tessera EXPORT TesseraTargets
+        RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+        LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+        ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+    install(DIRECTORY include/tessera DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+    install(EXPORT TesseraTargets NAMESPACE Tessera:: FILE TesseraTargets.cmake
+        DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/Tessera)
+    configure_package_config_file(cmake/TesseraConfig.cmake.in
+        ${CMAKE_CURRENT_BINARY_DIR}/TesseraConfig.cmake
+        INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/Tessera)
+    write_basic_package_version_file(${CMAKE_CURRENT_BINARY_DIR}/TesseraConfigVersion.cmake
+        VERSION ${PROJECT_VERSION} COMPATIBILITY SameMinorVersion)
+    install(FILES ${CMAKE_CURRENT_BINARY_DIR}/TesseraConfig.cmake
+                  ${CMAKE_CURRENT_BINARY_DIR}/TesseraConfigVersion.cmake
+        DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/Tessera)
 
-install(FILES LICENSE NOTICE THIRD_PARTY_NOTICES.md DESTINATION ${CMAKE_INSTALL_DOCDIR})
+    install(FILES LICENSE NOTICE THIRD_PARTY_NOTICES.md DESTINATION ${CMAKE_INSTALL_DOCDIR})
 
-# Binary packages (cpack -G ZIP / TGZ): the library, headers, CMake package, tessera-diag and the license files.
-set(CPACK_PACKAGE_NAME tessera)
-set(CPACK_PACKAGE_VENDOR "Tessera contributors")
-set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION})
-set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "OpenGL / OpenGL ES context creation that coexists with other OpenGL users in the same process")
-set(CPACK_PACKAGE_HOMEPAGE_URL "https://github.com/AndreasNilsson123/Tessera")
-set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE")
-set(CPACK_PACKAGE_FILE_NAME "tessera-${PROJECT_VERSION}-${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR}")
-set(CPACK_GENERATOR "ZIP;TGZ")
-include(CPack)
+    # Binary packages (cpack -G ZIP / TGZ): the library, headers, CMake package, tessera-diag and the license files.
+    set(CPACK_PACKAGE_NAME tessera)
+    set(CPACK_PACKAGE_VENDOR "Tessera contributors")
+    set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION})
+    set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "OpenGL / OpenGL ES context creation that coexists with other OpenGL users in the same process")
+    set(CPACK_PACKAGE_HOMEPAGE_URL "https://github.com/AndreasNilsson123/Tessera")
+    set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE")
+    set(CPACK_PACKAGE_FILE_NAME "tessera-${PROJECT_VERSION}-${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR}")
+    set(CPACK_GENERATOR "ZIP;TGZ")
+    include(CPack)
+endif()

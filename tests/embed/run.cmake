@@ -1,0 +1,59 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Tessera contributors
+#
+# ctest driver for tests/embed: configure the stand-in parent project against this checkout, build it, run its consumer, and
+# check that `cmake --install` of the parent installs nothing of Tessera's.
+#   cmake -DMODE=... -DTESSERA_ROOT=... -DSRC=... -DBIN=... -DGENERATOR=... -DCONFIG=... -DCC=... -DCXX=... -P run.cmake
+foreach(_v MODE TESSERA_ROOT SRC BIN GENERATOR)
+    if(NOT DEFINED ${_v})
+        message(FATAL_ERROR "run.cmake: ${_v} is not set")
+    endif()
+endforeach()
+
+# A single-configuration generator (Makefiles, Ninja) built without CMAKE_BUILD_TYPE has no configuration name.
+if(NOT CONFIG)
+    set(CONFIG Debug)
+endif()
+
+file(REMOVE_RECURSE "${BIN}")
+set(_args -S "${SRC}" -B "${BIN}" -G "${GENERATOR}" -DTESSERA_ROOT=${TESSERA_ROOT} -DMODE=${MODE} -DCMAKE_BUILD_TYPE=${CONFIG})
+if(CC)
+    list(APPEND _args -DCMAKE_C_COMPILER=${CC})
+endif()
+if(CXX)
+    list(APPEND _args -DCMAKE_CXX_COMPILER=${CXX})
+endif()
+if(PLATFORM)
+    list(APPEND _args -A ${PLATFORM})
+endif()
+
+function(run what)
+    execute_process(COMMAND ${ARGN} RESULT_VARIABLE _rc OUTPUT_VARIABLE _out ERROR_VARIABLE _err)
+    if(NOT _rc EQUAL 0)
+        message(FATAL_ERROR "${what} failed (${_rc}):\n${_out}\n${_err}")
+    endif()
+    set(RUN_OUTPUT "${_out}" PARENT_SCOPE)
+endfunction()
+
+run("configure (${MODE})" "${CMAKE_COMMAND}" ${_args})
+run("build (${MODE})" "${CMAKE_COMMAND}" --build "${BIN}" --config ${CONFIG})
+
+file(READ "${BIN}/consumer_path_${CONFIG}.txt" _consumer)
+string(STRIP "${_consumer}" _consumer)
+run("consumer (${MODE})" "${_consumer}")
+message(STATUS "${RUN_OUTPUT}")
+
+# The parent's own `install` must not pick up Tessera's headers, library or CMake package.
+set(_prefix "${BIN}/install-prefix")
+run("install (${MODE})" "${CMAKE_COMMAND}" --install "${BIN}" --config ${CONFIG} --prefix "${_prefix}")
+file(GLOB_RECURSE _installed "${_prefix}/*")
+foreach(_f ${_installed})
+    if(_f MATCHES "[Tt]essera")
+        message(FATAL_ERROR "embedding Tessera put '${_f}' into the parent's install tree")
+    endif()
+endforeach()
+# And CPack must not have been configured by a subproject.
+if(EXISTS "${BIN}/tessera/CPackConfig.cmake" OR EXISTS "${BIN}/CPackConfig.cmake")
+    message(FATAL_ERROR "embedding Tessera configured CPack in the parent's build tree")
+endif()
+message(STATUS "embed check (${MODE}) passed")
