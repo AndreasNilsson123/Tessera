@@ -67,7 +67,7 @@ Phases 0-9 are **built and tested on the one machine this was developed on** (Wi
 | post-9 Driver features | context priority, EGL device selection by UUID, `XInitThreads` detection (ABI 0.11.0) | ADR 0013 |
 | post-9 Other toolkits' windows | `tesseraCreateContextForNativeWindow`, Wayland and X11 windows through EGL, `tesseraResizeWindow` (ABI 0.12.0) | ADR 0014 |
 | 12 Selection depth | **Planned, not started:** format ranking and enumeration, relaxation and acceleration reporting, quirk table, adapter inventory, attempt trace | see Phase 12 |
-| 13 Source SDK | **Started (13.1, 13.2 first half):** source manifest + completeness test, an embeddable build (`add_subdirectory` and `cmake/tessera-embed.cmake`, proven by `tests/embed`), `docs/sdk.md`. **Planned:** compile-time backend/feature switches and symbol prefix, porting guide and conformance suite, a source archive proven by a clean-directory CI build (no prebuilt binaries) | see Phase 13 |
+| 13 Source SDK | **Started (13.1, 13.2 first half, 13.4 C++17 contract, 13.6):** source manifest + completeness test, an embeddable build (`add_subdirectory` and `cmake/tessera-embed.cmake`, proven by `tests/embed`), C++17 guard and tests, the reproducible source archive (`make-sdk.py`) with a clean-directory smoke test (`sdk-smoke.py`) and CI/release jobs (not yet run remotely), `docs/sdk.md`. **Planned:** compile-time backend/feature switches and symbol prefix, plain-compiler recipe, unity build, porting guide and conformance suite | see Phase 13 |
 
 Verified here: WGL (NVIDIA), GLX and EGL (Mesa), Java JNI+FFM on Windows (JavaFX D3D and software pipelines), Java JNI on Linux (JavaFX software **and OpenGL/es2** pipelines, LWJGL; Mesa D3D12 via WSLg and llvmpipe), ASan/UBSan/TSan on everything that needs no GPU.
 
@@ -443,19 +443,24 @@ Today the platform decides; the embedder should.
 
 ### 13.4 Toolchains and targets, stated honestly
 
-- [ ] **Requirements as a contract** in `docs/sdk.md`: C++17; exceptions are used internally and never cross the
-  boundary; **RTTI is currently required** by the backends. Either keep that and say so, or replace
-  `dynamic_pointer_cast` with a backend-supplied tag and make `-fno-rtti` a supported (CI-built) configuration, which
-  many embedders need. Decide and test whichever is chosen.
+- [~] **Requirements as a contract** in `docs/sdk.md` ("C++ standard" and "Requirements"). **Done for C++17:** the source is C++17
+  and nothing newer (no C++20 library or language feature is used); CMake builds Tessera's targets as C++17 whatever the
+  parent's `CMAKE_CXX_STANDARD` is (proved with a C++17 and a C++20 parent, `tests/embed`); `tessera_export.h` refuses any
+  other level at the first include with "Tessera's own source needs C++17: compile it with -std=c++17 (or later)" (ctest
+  `cxx_standard` builds every compile unit as C++14 and requires that message; mutation-checked by removing the guard); the C
+  header is proven usable from C++11 (C++14 on MSVC) and from the parent's C++17/C++20 code. Tested compilers: MSVC 19.38 and
+  gcc 11 locally, plus whatever CI runs (gcc 13, clang 18, Apple clang). **Still open:** the RTTI decision (the backends use
+  `dynamic_pointer_cast`; either document RTTI as required, as `docs/sdk.md` now does, or remove it and make `-fno-rtti` a
+  CI-built configuration), and a statement about exceptions-off builds (exceptions are used internally).
 - [ ] **Compile-only CI for targets we cannot run**: Windows on ARM64 and x86 (32-bit), Linux aarch64 and x86
   (32-bit), macOS universal, MinGW-w64 and clang-cl, plus a BSD (FreeBSD) build and an Android NDK build for the EGL
   path. These prove the code builds; they prove nothing about behaviour.
 - [ ] **A support table with three words, not one**: *tested* (ran on that target), *builds* (compiled in CI, never
   run), *untested* (expected to work). Nothing moves to "tested" without a recorded run in `docs/compat.md`. Today:
   Windows x64, Linux x64 and macOS are the only rows that can claim more than "builds".
-- [ ] **Embedder-strict warnings.** A CI job compiles the SDK with a stricter flag set than ours (clang with most
-  `-W` groups, MSVC `/W4 /WX` plus `/analyze`) and the public header as C99, C++11 and C++20, and with
-  `-fno-exceptions -fno-rtti` on the consumer side, so vendoring does not drown a project in warnings.
+- [~] **Embedder-strict warnings.** Done: the public header compiled as C++11, C++17 and C++20 by consumers (`tests/embed`).
+  **Not done:** the CI job with a stricter warning set (clang with most `-W` groups, MSVC `/analyze`) and consumers built with
+  `-fno-exceptions -fno-rtti`.
 - [ ] **Cost report**: per backend combination, the static library size and a clean build time, recorded by CI, so
   an embedder can see what each switch buys.
 
@@ -481,24 +486,43 @@ For a platform we do not ship (a BSD, a console, an embedded Linux, a vendor's G
 
 ### 13.6 Producing the archive
 
-- [ ] **`scripts/make-sdk.py`** builds `tessera-<version>-sdk-src.{zip,tar.gz}` from a tag using the manifest: public
-  headers, `src/`, the embedder CMake entry point, the no-CMake recipe, `docs/sdk.md` and `docs/porting.md`,
-  `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md`, and `tessera-sdk.json` (version, ABI version, source commit, file
-  list with hashes, which optional components are included). Optional components (JNI glue, `tessera-diag`, tests,
-  conformance suite) are separate, clearly named add-ons so the minimal SDK stays small.
-- [ ] **Reproducible and checkable**: the same tag gives the same bytes; the script refuses to include a file the
-  manifest does not list or any binary; a CycloneDX SBOM of the sources accompanies it (reuse
-  `assemble-release.py`'s machinery).
-- [ ] **SDK smoke job in CI** (and `release.yml`): unpack the archive into an empty directory, **without** the rest
-  of the repository, and build it three ways (embedder CMake entry point, the plain compiler recipe, unity) on
-  Windows (MSVC), Linux (gcc and clang) and macOS; link a small C consumer; run the software-backend smoke test where
-  a software renderer exists; run `scripts/abi-check.py` against the prefix-free build and the symbol-prefix build.
-- [ ] **A release asset**, listed in `docs/releasing.md`; nothing else about the existing prebuilt releases changes.
-- [ ] **Updating a vendored copy**: because embedders carry diffs of our source, ship a short "what changed for
-  embedders" section per release (files added/removed, new compile switches, new system libraries, backend API
-  version bumps) and keep file ordering and formatting deterministic so a vendored-copy diff stays readable.
-- [ ] **What the licence asks of a vendor**: a short plain-language note in the SDK README about keeping the licence
-  and `NOTICE` (Apache-2.0); not legal advice.
+- [x] **`scripts/make-sdk.py`** builds `tessera-<version>-sdk-src.{zip,tar.gz}` (one top-level directory) from the working tree or,
+  with `--ref`, from a tag/commit exactly as committed (`git archive`): the files of `cmake/sources.json`, the root
+  `CMakeLists.txt` and the CMake it reads, the licence files, `docs/sdk.md`, `docs/abi-policy.md`, a generated `README.md` and
+  `tessera-sdk.json` (version, ABI, commit, components, every file with size and SHA-256); 80 files, about 190 KB zipped. It
+  **refuses** a tree that does not match the manifest (via `check-sources.py`), any file with a NUL byte or invalid UTF-8, and
+  a missing licence file. **Not in it yet:** the optional add-ons (tests, `tessera-diag`, the JNI glue, later the conformance
+  suite): the tests need most of the repository (scripts, compat samples, ADR links), so they are a separate decision.
+- [x] **Reproducible and checkable**: files are read as LF, sorted, stamped with one time (`SOURCE_DATE_EPOCH`, else the commit
+  time) with fixed owner and mode, and the gzip header carries no name or time; `make-sdk.py --self-test` (ctest
+  `sdk_make_selftest`) requires two builds to be byte-identical, a CRLF working tree to give the same bytes as an LF one, zip and
+  tar to hold the same files, and every hash in `tessera-sdk.json` to match. A CycloneDX SBOM (`.cdx.json`, every file with its
+  SHA-256) and a `.sha256` file accompany the archives. Checked by hand: a Windows (CRLF checkout) and a Linux build give the
+  same SHA-256 for 78 of 79 files, the exception being the generated README, which names the commit. **Honest limit:** the
+  archive *bytes* are the same only for the same Python/zlib; the file contents and `tessera-sdk.json` are meant to be the same
+  everywhere (the CI job below compares them across three OSes). The SBOM does not reuse `assemble-release.py` (a different,
+  small document).
+- [~] **SDK smoke job in CI** (and `release.yml`): `scripts/sdk-smoke.py` unpacks the archive into an empty directory, verifies every
+  file against `tessera-sdk.json`, then builds it three ways with nothing but the unpacked copy as Tessera's source: a C++17
+  parent that `include()`s `cmake/tessera-embed.cmake`, a C++20 parent that `add_subdirectory()`s the root, and the SDK's own
+  root `CMakeLists.txt` as the top-level project (shared library, install, a separate project using `find_package(Tessera)`),
+  and checks the shared library's exports against the ABI baseline. Where a driver exists the consumer creates a context from
+  the library it built: **passed locally with a real GL 4.6 context on NVIDIA/WGL (Windows, MSVC) and GL 4.2 on Mesa D3D12
+  (Ubuntu 22.04, gcc)**, from the zip. The root `CMakeLists.txt` now skips the absent tests/tools and refuses Java cleanly.
+  CI: job `sdk-smoke` (Ubuntu, Windows, macOS; zip and tar.gz; `--require-clean`) and `sdk-same-everywhere` (compares
+  `tessera-sdk.json` across the three), and a release job `sdk`. **Not run yet on a remote:** all three workflow edits (the YAML
+  parses; clang-format 18.1.8 was run locally over the new C/C++), and macOS has not seen any of it. **Not in the job yet,
+  because it does not exist yet:** the no-CMake compiler recipe and the unity build (13.2), the symbol-prefix build and its ABI
+  check (13.3).
+- [~] **A release asset**: `release.yml` builds the archive from the tagged commit (`--ref`), smoke-tests the zip and the tar.gz, and
+  attaches `tessera-<v>-sdk-src.zip`, `.tar.gz` and `.cdx.json` to the draft release and `SHA256SUMS`. **Not run;** `docs/releasing.md`
+  does not mention it yet.
+- [~] **Updating a vendored copy**: `make-sdk.py --previous <older archive|tessera-sdk.json>` writes `tessera-<v>-sdk-changes.md`
+  (ABI change, components added/removed, files added/removed/changed; tested). Deterministic ordering and line endings keep a
+  vendored-copy diff readable. **Left to the maintainer:** new compile switches and new system libraries, which a file list cannot
+  show (the page has a marked place for them); a release step that calls it with the previous release is not wired.
+- [x] **What the licence asks of a vendor**: the archive's `README.md` and `docs/sdk.md` say to keep `LICENSE` and `NOTICE` with
+  vendored code (not legal advice).
 
 ### 13.7 Integration recipes (only ones CI builds)
 
@@ -529,7 +553,7 @@ For a platform we do not ship (a BSD, a console, an embedded Linux, a vendor's G
 |---|---|---|---|---|
 | 1 | 13.1 manifest + completeness test | everything else reads it | no | **done** |
 | 2 | 13.2 no leakage into the parent build, embed entry point | the part most likely to fail an embedder on day one | no | **done** (rest of 13.2: no-CMake recipe, unity, determinism) |
-| 3 | 13.6 `make-sdk.py` + SDK smoke job (Windows/Linux/macOS) | proves the archive builds with nothing else around | no | CI |
+| 3 | 13.6 `make-sdk.py` + SDK smoke job (Windows/Linux/macOS) | proves the archive builds with nothing else around | no | CI (**done locally**; CI jobs written, not run) |
 | 4 | 13.3 backend and feature switches, `TESSERA_NO_ENV`, loader defaults | the embedder's control over what ships | `tesseraGetBuildInfo` only | nothing |
 | 5 | 13.3 symbol prefix + two-copies test | needed before anyone embeds next to another copy | no | nothing |
 | 6 | 13.4 requirements contract, RTTI decision, strict-warning job | turns "builds for me" into a stated promise | no | one owner decision |

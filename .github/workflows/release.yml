@@ -100,8 +100,27 @@ jobs:
           path: dist/
           if-no-files-found: error
 
+  # The source SDK (docs/sdk.md): built from the tagged commit exactly as committed (git archive), then built again from an empty
+  # directory by scripts/sdk-smoke.py before it is allowed into the release.
+  sdk:
+    needs: version
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the archive from ${{ github.sha }}
+        run: python3 scripts/make-sdk.py --ref "${{ github.sha }}" --out sdk
+      - name: Build and test it from an empty directory
+        run: |
+          python3 scripts/sdk-smoke.py --archive sdk/tessera-${{ needs.version.outputs.version }}-sdk-src.zip
+          python3 scripts/sdk-smoke.py --archive sdk/tessera-${{ needs.version.outputs.version }}-sdk-src.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdk
+          path: sdk/
+          if-no-files-found: error
+
   assemble:
-    needs: [version, native]
+    needs: [version, native, sdk]
     runs-on: ubuntu-24.04
     permissions:
       contents: write # create the draft release
@@ -142,6 +161,7 @@ jobs:
       - name: Native packages and checksums
         run: |
           cp artifacts/native-*/tessera-*.zip artifacts/native-*/tessera-*.tar.gz release/ 2>/dev/null || true
+          cp artifacts/sdk/tessera-*-sdk-src.zip artifacts/sdk/tessera-*-sdk-src.tar.gz artifacts/sdk/tessera-*-sdk-src.cdx.json release/
           (cd release && sha256sum *.zip *.tar.gz *.jar *.pom *.json > SHA256SUMS)
           (cd build/doxygen/html && zip -qr "$GITHUB_WORKSPACE/release/tessera-${{ needs.version.outputs.version }}-c-api-docs.zip" .)
           (cd release && sha256sum tessera-*-c-api-docs.zip >> SHA256SUMS)

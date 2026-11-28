@@ -2,6 +2,8 @@
 // Copyright 2026 Tessera contributors
 #pragma once
 
+#include <tessera/tessera_export.h>
+
 #include <atomic>
 #include <memory>
 #include <mutex>

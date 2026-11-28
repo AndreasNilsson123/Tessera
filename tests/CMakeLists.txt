@@ -17,6 +17,8 @@ if(Python3_Interpreter_FOUND)
     endif()
     add_test(NAME sources_check COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/check-sources.py)
     add_test(NAME sources_check_selftest COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/check-sources.py --self-test)
+    # The source SDK generator: byte-identical rebuilds, contents and hashes, LF-normalised, refuses unlisted/binary/missing files.
+    add_test(NAME sdk_make_selftest COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/make-sdk.py --self-test)
     add_test(NAME release_check_selftest COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/release-check.py --self-test)
     add_test(NAME package_provider_selftest COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/package-provider.py --self-test)
     add_test(NAME release_check COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/release-check.py)
@@ -40,10 +42,15 @@ endif()
 
 # Embedding (ROADMAP 13.2): a stand-in parent project vendors this checkout through add_subdirectory and through
 # cmake/tessera-embed.cmake, keeps its own C++ level / visibility / CTest / install, and links a C consumer. Needs no GPU.
+# The parent is on C++20 when it add_subdirectory()s and on C++17 when it include()s the embed file: both must work, and Tessera is
+# C++17 in each.
+set(_embed_std_subdirectory 20)
+set(_embed_std_embed 17)
 foreach(_embed_mode subdirectory embed)
     add_test(NAME embed_${_embed_mode}
         COMMAND ${CMAKE_COMMAND}
             -DMODE=${_embed_mode}
+            -DPARENT_STD=${_embed_std_${_embed_mode}}
             -DTESSERA_ROOT=${PROJECT_SOURCE_DIR}
             -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/embed
             -DBIN=${CMAKE_CURRENT_BINARY_DIR}/embed-${_embed_mode}
@@ -55,6 +62,26 @@ foreach(_embed_mode subdirectory embed)
             -P ${CMAKE_CURRENT_SOURCE_DIR}/embed/run.cmake)
     set_tests_properties(embed_${_embed_mode} PROPERTIES TIMEOUT 600)
 endforeach()
+
+# The source SDK promises C++17 (ROADMAP 13.4): compiled as C++14, EVERY compile unit must be refused with the one clear message
+# from tessera_export.h, so a hand-written build that forgot the language level fails there. One throw-away object target per
+# unit, built with the real toolchain (a bare compiler call would not have MSVC's environment); the real build proves C++17.
+set(_cxx14_targets "")
+set(_cxx14_index 0)
+foreach(_unit ${TESSERA_CORE_SOURCES} ${TESSERA_CGL_SOURCES})
+    math(EXPR _cxx14_index "${_cxx14_index} + 1")
+    set(_t tessera_cxx14_probe_${_cxx14_index})
+    add_library(${_t} OBJECT EXCLUDE_FROM_ALL ${_unit})
+    target_include_directories(${_t} PRIVATE ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/src)
+    target_compile_definitions(${_t} PRIVATE TESSERA_BUILDING)
+    set_target_properties(${_t} PROPERTIES CXX_STANDARD 14 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+    list(APPEND _cxx14_targets ${_t})
+endforeach()
+string(REPLACE ";" "|" _cxx14_targets_arg "${_cxx14_targets}")
+add_test(NAME cxx_standard
+    COMMAND ${CMAKE_COMMAND} -DBUILD_DIR=${CMAKE_BINARY_DIR} -DCONFIG=$<CONFIG> "-DTARGETS=${_cxx14_targets_arg}"
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/cxx14_probe.cmake)
+set_tests_properties(cxx_standard PROPERTIES TIMEOUT 900)
 
 # The public header must stay valid C99 (compiled as C, not C++).
 add_executable(test_header_c header_c.c)

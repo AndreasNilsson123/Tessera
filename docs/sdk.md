@@ -65,13 +65,45 @@ consumer.
 
 ## What works now, and what does not
 
-Works and is tested: Windows x64 (MSVC) and Linux x64 (gcc), both ways above; macOS builds in CI through the normal build,
-not yet through these two entry points.
+Works and is tested: Windows x64 (MSVC) and Linux x64 (gcc), both ways above and the archive; macOS builds in CI through the
+normal build, not yet through these entry points or the archive.
 
 Not done yet (see ROADMAP Phase 13): compile-time switches to leave out a backend or feature, `TESSERA_NO_ENV`, a symbol
-prefix for two copies in one process, a plain compiler-line recipe without CMake, a unity build, the source archive and its
-clean-directory CI job, the porting guide and conformance suite, and compile-only jobs for other targets (ARM64, 32-bit,
-MinGW, BSD, Android).
+prefix for two copies in one process, a plain compiler-line recipe without CMake, a unity build, the porting guide and
+conformance suite, and compile-only jobs for other targets (ARM64, 32-bit, MinGW, BSD, Android).
+
+## The source archive
+
+`python scripts/make-sdk.py` builds `tessera-<version>-sdk-src.zip` and `.tar.gz` (one top-level directory), a CycloneDX SBOM
+(`.cdx.json`), and a `.sha256` file; release builds use `--ref <tag>` so the archive is exactly what was committed, and
+`--previous <older archive>` also writes a page of what changed for embedders. It holds the files of `cmake/sources.json`, the
+CMake that reads them, the licence files, `docs/sdk.md`, `docs/abi-policy.md`, a `README.md` and `tessera-sdk.json` (version,
+ABI, commit, components, every file with its SHA-256). It holds no binary: the generator refuses any file with a NUL byte or
+one that the manifest does not list. Tests, `tessera-diag` and the Java bindings are not in it.
+
+Reproducibility: files are normalised to LF, sorted and stamped with one time, so the file contents and `tessera-sdk.json` are
+the same on every machine; the archive bytes are the same for the same Python and zlib (checked by `make-sdk.py --self-test`).
+
+`python scripts/sdk-smoke.py --archive <archive>` proves the archive on its own: it unpacks it into an empty directory, checks
+every file against `tessera-sdk.json`, builds it three ways (a C++17 parent that `include()`s the embed file, a C++20 parent that
+`add_subdirectory()`s it, and the SDK's own root `CMakeLists.txt` as the top-level project with an install), links and runs a C
+consumer, consumes the installed package with `find_package(Tessera)`, and checks the shared library's exports against the ABI
+baseline. Where the machine has an OpenGL driver the consumer also creates a context from the library it just built. Only the
+stand-in parent project and the ABI checker come from a repository checkout; none of Tessera's source does.
+
+## C++ standard
+
+Tessera's source is **C++17** and uses nothing newer; your own code can be on any standard from C++11 up (the public header is
+plain C99).
+
+- Built with CMake (either way above), Tessera's targets are compiled as C++17 whatever your project's `CMAKE_CXX_STANDARD`
+  says, and your own targets keep your setting. Proven with a C++17 parent and a C++20 parent (`tests/embed`).
+- If you compile the files yourself, pass `-std=c++17` (or `/std:c++17`; a later standard works too). A build on an older level
+  stops at the first include with `Tessera's own source needs C++17: compile it with -std=c++17 (or later)`, not with an unrelated
+  error somewhere inside; ctest `cxx_standard` checks that every compile unit does so.
+- The C header compiles as C++11 and later (`tests/embed/header_cxx11.cpp`; on MSVC, whose lowest mode is C++14, as C++14).
+- Tested compilers: MSVC 19.38 (Visual Studio 2022), gcc 11 and 13, clang 18, Apple clang. Older compilers are untested, even
+  where they claim C++17.
 
 ## Requirements you should know about
 

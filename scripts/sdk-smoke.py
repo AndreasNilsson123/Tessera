@@ -1,0 +1,221 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Tessera contributors
+"""Proves that the source SDK archive builds from an empty directory with nothing else around it (ROADMAP 13.6).
+
+  sdk-smoke.py --archive tessera-<v>-sdk-src.zip|.tar.gz [--config Release] [--work DIR] [--keep] [--harness REPO]
+
+1. Unpacks the archive into a fresh directory outside any checkout and checks it against its own tessera-sdk.json: every file is
+   there with the recorded SHA-256, nothing is extra, nothing is binary, no tests/tools/Java are inside.
+2. Builds it three ways, using only the unpacked copy as the source of Tessera:
+     embed        a stand-in parent project include()s cmake/tessera-embed.cmake       (static library, parent's settings intact)
+     subdirectory the same parent add_subdirectory()s the unpacked root                (the root CMakeLists.txt as a subproject)
+     top-level    `cmake -S <unpacked>` builds the shared library on its own, installs it, and a separate project consumes the
+                  installed package with find_package(Tessera); the library's exports are checked against the ABI baseline
+3. The first two link and run a C consumer; where the machine has an OpenGL driver, the consumer also creates a context from the
+   library that was just built (without one it reports so, which is not a failure).
+
+The harness, i.e. the stand-in parent project, the package consumer and the ABI checker, comes from a checkout of the repository
+(--harness, default: the one this script is in). None of Tessera's own source is taken from there: the header is compared with
+the archive's so that the ABI check means something.
+
+Exit status 0 = everything passed, 1 = a check failed, 2 = usage.
+"""
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import zipfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+DEFAULT_HARNESS = os.path.dirname(HERE)
+
+
+class Failure(Exception):
+    pass
+
+
+def say(msg):
+    print(f"sdk-smoke: {msg}", flush=True)
+
+
+def run(what, cmd, cwd=None, env=None, expect_in_output=None):
+    say(what)
+    proc = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, errors="replace")
+    out = (proc.stdout or "") + (proc.stderr or "")
+    if proc.returncode != 0:
+        raise Failure(f"{what} failed ({proc.returncode}):\n{out[-4000:]}")
+    if expect_in_output and expect_in_output not in out:
+        raise Failure(f"{what}: expected to see '{expect_in_output}' in its output:\n{out[-2000:]}")
+    return out
+
+
+def safe_members(names, dest):
+    base = os.path.realpath(dest)
+    for n in names:
+        target = os.path.realpath(os.path.join(dest, n))
+        if not (target == base or target.startswith(base + os.sep)):
+            raise Failure(f"the archive holds a path that escapes the target directory: {n}")
+
+
+def unpack(archive, dest):
+    """Extracts and returns the single top-level directory."""
+    if archive.endswith(".zip"):
+        with zipfile.ZipFile(archive) as zf:
+            safe_members(zf.namelist(), dest)
+            zf.extractall(dest)
+    else:
+        with tarfile.open(archive) as tf:
+            safe_members(tf.getnames(), dest)
+            try:
+                tf.extractall(dest, filter="data")
+            except TypeError:
+                tf.extractall(dest)
+    tops = [d for d in os.listdir(dest) if os.path.isdir(os.path.join(dest, d))]
+    loose = [f for f in os.listdir(dest) if os.path.isfile(os.path.join(dest, f))]
+    if len(tops) != 1 or loose:
+        raise Failure(f"the archive must have exactly one top-level directory (found {tops + loose})")
+    return os.path.join(dest, tops[0])
+
+
+def verify_contents(root):
+    info_path = os.path.join(root, "tessera-sdk.json")
+    if not os.path.isfile(info_path):
+        raise Failure("tessera-sdk.json is missing from the archive")
+    with open(info_path, encoding="utf-8") as f:
+        info = json.load(f)
+    listed = {f["path"]: f for f in info["files"]}
+    on_disk = set()
+    for dirpath, _dirs, names in os.walk(root):
+        for n in names:
+            on_disk.add(os.path.relpath(os.path.join(dirpath, n), root).replace(os.sep, "/"))
+    on_disk.discard("tessera-sdk.json")
+    if on_disk != set(listed):
+        raise Failure(f"files differ from tessera-sdk.json: only on disk {sorted(on_disk - set(listed))[:5]}, "
+                      f"only listed {sorted(set(listed) - on_disk)[:5]}")
+    for path, f in listed.items():
+        with open(os.path.join(root, path), "rb") as fh:
+            data = fh.read()
+        if hashlib.sha256(data).hexdigest() != f["sha256"] or len(data) != f["size"]:
+            raise Failure(f"{path} does not match its recorded SHA-256")
+        if b"\0" in data:
+            raise Failure(f"{path} is a binary file: the source SDK must contain text only")
+        if path.startswith(("tests/", "tools/", "bindings/", "scripts/", "build/")):
+            raise Failure(f"{path}: the minimal SDK must not contain this")
+    say(f"archive verified: Tessera {info['version']}, ABI {info['abi_version']}, {len(listed)} files, "
+        f"commit {info['source_commit'][:12]}")
+    return info
+
+
+def find_library(build_dir):
+    for dirpath, _dirs, names in os.walk(build_dir):
+        for n in names:
+            if n == "tessera.dll" or (n.startswith("libtessera.") and (".so" in n or n.endswith(".dylib"))):
+                return os.path.join(dirpath, n)
+    raise Failure("no shared library was produced by the top-level build")
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--archive", required=True)
+    ap.add_argument("--config", default="Release")
+    ap.add_argument("--work", default=None, help="working directory (default: a new temporary one)")
+    ap.add_argument("--keep", action="store_true", help="do not delete the working directory")
+    ap.add_argument("--harness", default=DEFAULT_HARNESS, help="a checkout supplying the parent project, consumer and ABI checker")
+    ap.add_argument("--generator", default=None)
+    args = ap.parse_args(argv)
+
+    harness = os.path.abspath(args.harness)
+    embed_src = os.path.join(harness, "tests", "embed")
+    package_consumer = os.path.join(harness, "packaging", "conan", "test_package")
+    abi_check = os.path.join(harness, "scripts", "abi-check.py")
+    for p in (embed_src, package_consumer, abi_check):
+        if not os.path.exists(p):
+            print(f"sdk-smoke: the harness checkout lacks {p}", file=sys.stderr)
+            return 2
+
+    work = os.path.abspath(args.work) if args.work else tempfile.mkdtemp(prefix="tessera-sdk-smoke-")
+    os.makedirs(work, exist_ok=True)
+    if os.listdir(work):
+        print(f"sdk-smoke: the working directory {work} is not empty", file=sys.stderr)
+        return 2
+    results = []
+    try:
+        unpacked = os.path.join(work, "unpacked")
+        os.makedirs(unpacked)
+        root = unpack(os.path.abspath(args.archive), unpacked)
+        info = verify_contents(root)
+        results.append("archive contents")
+
+        # The archive's header must be the harness's: the ABI check below reads the harness's copy.
+        with open(os.path.join(root, "include", "tessera", "tessera.h"), "rb") as a, \
+                open(os.path.join(harness, "include", "tessera", "tessera.h"), "rb") as b:
+            if a.read().replace(b"\r\n", b"\n") != b.read().replace(b"\r\n", b"\n"):
+                raise Failure("the archive's tessera.h differs from the harness checkout's: use the checkout the archive came from")
+
+        env = dict(os.environ, TESSERA_SMOKE_CONTEXT="1")
+        gen = ["-DGENERATOR=" + args.generator] if args.generator else []
+        # The parent is a C++17 project when it include()s the embed file and a C++20 one when it add_subdirectory()s the root.
+        for mode, parent_std in (("embed", 17), ("subdirectory", 20)):
+            out = run(f"build and run: {mode} (parent project on C++{parent_std})", [
+                "cmake", f"-DMODE={mode}", f"-DPARENT_STD={parent_std}", f"-DTESSERA_ROOT={root}", f"-DSRC={embed_src}",
+                f"-DBIN={os.path.join(work, 'build-' + mode)}", f"-DCONFIG={args.config}", *gen,
+                "-P", os.path.join(embed_src, "run.cmake")], cwd=work, env=env)
+            for line in out.splitlines():
+                if "embedded Tessera" in line or "context" in line:
+                    say("  " + line.strip().lstrip("-").strip())
+            results.append(f"build: {mode}")
+
+        # Top level: the SDK's own root CMakeLists.txt, shared library, install, consumed through find_package.
+        top = os.path.join(work, "build-top")
+        prefix = os.path.join(work, "prefix")
+        configure = ["cmake", "-S", root, "-B", top, f"-DCMAKE_BUILD_TYPE={args.config}", "-DTESSERA_BUILD_SHARED=ON",
+                     f"-DCMAKE_INSTALL_PREFIX={prefix}"]
+        if args.generator:
+            configure += ["-G", args.generator]
+        out = run("top-level: configure the unpacked SDK", configure, cwd=work)
+        for expected in ("tests are not part of this source distribution", "tessera-diag is not part of this source distribution"):
+            if expected not in out:
+                raise Failure(f"top-level configure did not report that the add-ons are absent ('{expected}')")
+        run("top-level: build", ["cmake", "--build", top, "--config", args.config, "--parallel"], cwd=work)
+        run("top-level: install", ["cmake", "--install", top, "--config", args.config], cwd=work)
+        results.append("top-level build and install")
+
+        consumer_build = os.path.join(work, "build-consumer")
+        run("package consumer: configure (find_package(Tessera))", [
+            "cmake", "-S", package_consumer, "-B", consumer_build, f"-DCMAKE_PREFIX_PATH={prefix}",
+            f"-DCMAKE_BUILD_TYPE={args.config}"] + (["-G", args.generator] if args.generator else []), cwd=work)
+        run("package consumer: build", ["cmake", "--build", consumer_build, "--config", args.config], cwd=work)
+        exe = next((p for p in (os.path.join(consumer_build, "consumer"), os.path.join(consumer_build, args.config, "consumer.exe"),
+                                os.path.join(consumer_build, "consumer.exe")) if os.path.isfile(p)), None)
+        if not exe:
+            raise Failure("the package consumer was not built")
+        run_env = dict(os.environ)
+        run_env["PATH"] = os.path.join(prefix, "bin") + os.pathsep + run_env.get("PATH", "")
+        run_env["LD_LIBRARY_PATH"] = os.path.join(prefix, "lib") + os.pathsep + run_env.get("LD_LIBRARY_PATH", "")
+        run_env["DYLD_LIBRARY_PATH"] = os.path.join(prefix, "lib") + os.pathsep + run_env.get("DYLD_LIBRARY_PATH", "")
+        run("package consumer: run", [exe], cwd=work, env=run_env, expect_in_output=f"tessera {info['version']}")
+        results.append("installed package consumed with find_package")
+
+        run("ABI check of the built shared library", [sys.executable, abi_check, "--lib", find_library(top)], cwd=work)
+        results.append("ABI check")
+    except Failure as e:
+        print(f"\nsdk-smoke: FAILED\n{e}", file=sys.stderr)
+        if not args.keep:
+            shutil.rmtree(work, ignore_errors=True)
+        return 1
+    if args.keep:
+        say(f"kept {work}")
+    else:
+        shutil.rmtree(work, ignore_errors=True)
+    print("\nsdk-smoke: passed: " + "; ".join(results))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

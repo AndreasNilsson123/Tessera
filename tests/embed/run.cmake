@@ -3,8 +3,9 @@
 #
 # ctest driver for tests/embed: configure the stand-in parent project against this checkout, build it, run its consumer, and
 # check that `cmake --install` of the parent installs nothing of Tessera's.
-#   cmake -DMODE=... -DTESSERA_ROOT=... -DSRC=... -DBIN=... -DGENERATOR=... -DCONFIG=... -DCC=... -DCXX=... -P run.cmake
-foreach(_v MODE TESSERA_ROOT SRC BIN GENERATOR)
+#   cmake -DMODE=... -DTESSERA_ROOT=... -DSRC=... -DBIN=... [-DPARENT_STD=17|20 -DGENERATOR=... -DCONFIG=... -DCC=... -DCXX=... -DPLATFORM=...] -P run.cmake
+# TESSERA_ROOT may be a full checkout or an unpacked source SDK (scripts/sdk-smoke.py does the latter).
+foreach(_v MODE TESSERA_ROOT SRC BIN)
     if(NOT DEFINED ${_v})
         message(FATAL_ERROR "run.cmake: ${_v} is not set")
     endif()
@@ -16,12 +17,18 @@ if(NOT CONFIG)
 endif()
 
 file(REMOVE_RECURSE "${BIN}")
-set(_args -S "${SRC}" -B "${BIN}" -G "${GENERATOR}" -DTESSERA_ROOT=${TESSERA_ROOT} -DMODE=${MODE} -DCMAKE_BUILD_TYPE=${CONFIG})
+set(_args -S "${SRC}" -B "${BIN}" -DTESSERA_ROOT=${TESSERA_ROOT} -DMODE=${MODE} -DCMAKE_BUILD_TYPE=${CONFIG})
+if(GENERATOR)
+    list(APPEND _args -G ${GENERATOR})
+endif()
 if(CC)
     list(APPEND _args -DCMAKE_C_COMPILER=${CC})
 endif()
 if(CXX)
     list(APPEND _args -DCMAKE_CXX_COMPILER=${CXX})
+endif()
+if(PARENT_STD)
+    list(APPEND _args -DPARENT_STD=${PARENT_STD})
 endif()
 if(PLATFORM)
     list(APPEND _args -A ${PLATFORM})

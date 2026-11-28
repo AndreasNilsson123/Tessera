@@ -107,6 +107,9 @@ endif()
 
 # JNI glue, compiled into the library itself so one native file serves both the JNI and the FFM binding.
 if(TESSERA_BUILD_JAVA)
+    if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/bindings/java/CMakeLists.txt")
+        message(FATAL_ERROR "TESSERA_BUILD_JAVA=ON, but the Java bindings are not part of this source distribution")
+    endif()
     find_package(Java 11 REQUIRED COMPONENTS Development)
     find_package(JNI REQUIRED)
     add_library(tessera_jni OBJECT bindings/java/src/jni/tessera_jni.cpp)
@@ -144,12 +147,21 @@ set_target_properties(tessera PROPERTIES
     SOVERSION ${PROJECT_VERSION_MAJOR}
     OUTPUT_NAME tessera)
 
+# The source SDK archive (scripts/make-sdk.py) carries only the library: these three parts are add-ons that may be missing.
 if(TESSERA_BUILD_TESTS)
-    add_subdirectory(tests)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/CMakeLists.txt")
+        add_subdirectory(tests)
+    else()
+        message(STATUS "Tessera: the tests are not part of this source distribution, skipping them")
+    endif()
 endif()
 
 if(TESSERA_BUILD_TOOLS)
-    add_subdirectory(tools/diag)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/diag/CMakeLists.txt")
+        add_subdirectory(tools/diag)
+    else()
+        message(STATUS "Tessera: tessera-diag is not part of this source distribution, skipping it")
+    endif()
 endif()
 
 if(TESSERA_BUILD_JAVA)

@@ -283,3 +283,64 @@ jobs:
         run: |
           sudo apt-get install -y doxygen
           doxygen docs/Doxyfile
+
+  # The source SDK (ROADMAP 13.6): build the archive from this checkout, then build THAT, unpacked into an empty directory, three
+  # ways (scripts/sdk-smoke.py). Only the stand-in parent project and the ABI checker come from the checkout; Tessera's own source
+  # does not. Each OS also publishes its tessera-sdk.json so the next job can check the archive's contents are the same everywhere.
+  sdk-smoke:
+    name: source SDK (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build the archive
+        shell: bash
+        run: python scripts/make-sdk.py --out "$RUNNER_TEMP/sdk" --require-clean
+      - name: Build and test it from an empty directory
+        shell: bash
+        run: python scripts/sdk-smoke.py --archive "$RUNNER_TEMP"/sdk/tessera-*-sdk-src.zip
+      - name: Also from the tar.gz
+        shell: bash
+        run: python scripts/sdk-smoke.py --archive "$RUNNER_TEMP"/sdk/tessera-*-sdk-src.tar.gz
+      - name: Keep the file list for the comparison
+        shell: bash
+        run: |
+          mkdir -p sdk-info
+          python - <<'EOF'
+          import glob, os, zipfile
+          z = glob.glob(os.environ["RUNNER_TEMP"] + "/sdk/tessera-*-sdk-src.zip")[0]
+          with zipfile.ZipFile(z) as zf:
+              name = next(n for n in zf.namelist() if n.endswith("/tessera-sdk.json"))
+              open("sdk-info/tessera-sdk.json", "wb").write(zf.read(name))
+          EOF
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdk-info-${{ matrix.os }}
+          path: sdk-info/tessera-sdk.json
+          if-no-files-found: error
+
+  # Same commit, three operating systems (three line-ending conventions): tessera-sdk.json (every file with its SHA-256) must be
+  # identical, i.e. the archive's contents do not depend on who built it.
+  sdk-same-everywhere:
+    name: source SDK is the same on every OS
+    needs: sdk-smoke
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: info
+      - name: Compare
+        run: |
+          cd info
+          ls -R
+          first=$(ls -d sdk-info-* | head -1)
+          for d in sdk-info-*; do
+            cmp "$first/tessera-sdk.json" "$d/tessera-sdk.json" || { echo "tessera-sdk.json differs between $first and $d" >&2; exit 1; }
+          done
+          echo "identical on: $(ls -d sdk-info-*)"

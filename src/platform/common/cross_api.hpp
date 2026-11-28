@@ -2,6 +2,8 @@
 // Copyright 2026 Tessera contributors
 #pragma once
 
+#include <tessera/tessera_export.h>
+
 #include "core/foreign_state.hpp"
 #include "platform/egl/egl_api.hpp"
 #include "platform/x11/glx_api.hpp"
