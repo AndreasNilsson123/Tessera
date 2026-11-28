@@ -187,6 +187,7 @@ class GlxShared {
 
 class GlxContext final : public ContextObject {
   public:
+    TESSERA_CONTEXT_CLASS_TAG
     explicit GlxContext(std::shared_ptr<GlxShared> shared) : shared_(std::move(shared)) {}
     ~GlxContext() override {
         destroy();
@@ -582,7 +583,7 @@ class GlxBackend final : public Backend {
 
         std::shared_ptr<GlxContext> parent;
         if (shareWith) {
-            parent = std::dynamic_pointer_cast<GlxContext>(shareWith);
+            parent = contextCast<GlxContext>(shareWith);
             if (!parent)
                 return fail(TESSERA_ERROR_UNSUPPORTED,
                             "cannot share objects with a context from another backend");
@@ -656,7 +657,7 @@ class GlxBackend final : public Backend {
     /* A context made for a window of another X server has its own connection: objects cannot be shared across
      * servers. */
     int32_t shareProblem(const TesseraContextConfig&, const ContextObject& parent) const noexcept override {
-        const auto* p = dynamic_cast<const GlxContext*>(&parent);
+        const auto* p = contextCast<GlxContext>(parent);
         if (!p)
             return TESSERA_SHARE_DIFFERENT_BACKEND;
         std::lock_guard<std::mutex> lock(mutex_);
@@ -782,7 +783,7 @@ class GlxBackend final : public Backend {
 #endif
         std::shared_ptr<GlxContext> parent;
         if (shareWith) {
-            parent = std::dynamic_pointer_cast<GlxContext>(shareWith);
+            parent = contextCast<GlxContext>(shareWith);
             if (!parent)
                 return fail(TESSERA_ERROR_UNSUPPORTED,
                             "cannot share objects with a context from another backend");

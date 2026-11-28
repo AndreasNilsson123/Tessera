@@ -24,6 +24,14 @@
 
 #include "tessera_export.h"
 
+/* A cast that C++ code including this header does not flag under -Wold-style-cast (the header is C, and C++
+ * users compile its macros and inline helpers). Not part of the API. */
+#ifdef __cplusplus
+#define TESSERA_CAST_(type, value) static_cast<type>(value)
+#else
+#define TESSERA_CAST_(type, value) ((type)(value))
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -31,7 +39,7 @@ extern "C" {
 /* ---------------------------------------------------------------- version */
 
 #define TESSERA_VERSION_MAJOR 0
-#define TESSERA_VERSION_MINOR 17
+#define TESSERA_VERSION_MINOR 18
 #define TESSERA_VERSION_PATCH 0
 
 /** Incremented on every incompatible change to the C ABI, independent of the semantic version. */
@@ -92,6 +100,26 @@ TESSERA_API const char* TESSERA_CALL tesseraGetLastErrorMessage(void);
     0x1u /**< compiled with TESSERA_NO_ENV: no TESSERA_* environment variable has any effect */
 #define TESSERA_BUILD_FLAG_STATIC 0x2u     /**< built as a static library */
 #define TESSERA_BUILD_FLAG_TEST_HOOKS 0x4u /**< built with the test-only hooks (never a release) */
+#define TESSERA_BUILD_FLAG_SYMBOL_PREFIX                                                                     \
+    0x8u /**< built with TESSERA_SYMBOL_PREFIX: every function has that prefix */
+#define TESSERA_BUILD_FLAG_PINNED_DEFAULTS                                                                   \
+    0x10u /**< built with a compiled-in backend list or library path (TESSERA_DEFAULT_*, docs/sdk.md) */
+
+/** TesseraBuildInfo::features (bitmask): the optional parts of the library that this build contains. A part
+ * that is missing keeps its entry points; they return TESSERA_ERROR_UNSUPPORTED (a function that returns a
+ * count returns 0). */
+#define TESSERA_FEATURE_POOL                                                                                 \
+    0x01u /**< pre-warmed contexts (tesseraPrewarmContexts, tesseraPoolTopUp, ...)                           \
+           */
+#define TESSERA_FEATURE_WINDOW_ATTACH                                                                        \
+    0x02u /**< contexts for somebody else's window (tesseraCreateContextForWindow, ...) */
+#define TESSERA_FEATURE_DXGI 0x04u   /**< Windows: adapter enumeration and selection through DXGI */
+#define TESSERA_FEATURE_TRACE 0x08u  /**< the attempt trace (tesseraGetAttempts) */
+#define TESSERA_FEATURE_QUIRKS 0x10u /**< the driver quirk table */
+
+/** TesseraBuildInfo::flags, continued: */
+#define TESSERA_BUILD_FLAG_EXTRA_BACKENDS                                                                    \
+    0x20u /**< built with backends of the embedder's own (docs/porting.md) */
 
 typedef struct TesseraBuildInfo {
     uint32_t structSize;  /**< in: sizeof(TesseraBuildInfo); the library writes at most this many bytes */
@@ -101,19 +129,21 @@ typedef struct TesseraBuildInfo {
     int32_t abiVersion; /**< TESSERA_ABI_VERSION this library was built from */
     uint32_t
         backends; /**< TESSERA_BACKEND_* compiled in; 0 means every context request fails with UNSUPPORTED */
-    uint32_t flags;       /**< TESSERA_BUILD_FLAG_* */
-    int32_t cxxStandard;  /**< the C++ standard the library was compiled as, in __cplusplus form (201703 =
-                             C++17) */
-    char compiler[64];    /**< compiler and version, e.g. "msvc 1938", "gcc 13.2.0", "clang 18.1.8"; UTF-8,
-                             NUL-terminated */
-    char target[32];      /**< operating system and architecture, e.g. "windows-x86_64", "linux-arm64" */
-    uint64_t reserved[6]; /**< zero */
+    uint32_t flags;      /**< TESSERA_BUILD_FLAG_* */
+    int32_t cxxStandard; /**< the C++ standard the library was compiled as, in __cplusplus form (201703 =
+                            C++17) */
+    char compiler[64];   /**< compiler and version, e.g. "msvc 1938", "gcc 13.2.0", "clang 18.1.8"; UTF-8,
+                            NUL-terminated */
+    char target[32];     /**< operating system and architecture, e.g. "windows-x86_64", "linux-arm64" */
+    uint32_t features;   /**< TESSERA_FEATURE_* this build contains (0.18.0; older libraries report 0 here) */
+    uint32_t reserved0;  /**< zero */
+    uint64_t reserved[5]; /**< zero */
 } TesseraBuildInfo;
 
 static inline TesseraBuildInfo tesseraDefaultBuildInfo(void) {
     TesseraBuildInfo i;
     memset(&i, 0, sizeof i);
-    i.structSize = (uint32_t)sizeof i;
+    i.structSize = TESSERA_CAST_(uint32_t, sizeof i);
     return i;
 }
 
@@ -151,7 +181,11 @@ TESSERA_API void TESSERA_CALL tesseraSetLogCallback(TesseraLogCallback callback,
 /* ---------------------------------------------------------------- handles */
 
 typedef uint64_t TesseraHandle;
+#ifdef __cplusplus
+#define TESSERA_NULL_HANDLE static_cast<TesseraHandle>(0)
+#else
 #define TESSERA_NULL_HANDLE ((TesseraHandle)0)
+#endif
 
 typedef TesseraHandle TesseraContext;
 
@@ -323,7 +357,7 @@ typedef struct TesseraContextConfig {
 static inline TesseraContextConfig tesseraDefaultContextConfig(void) {
     TesseraContextConfig c;
     memset(&c, 0, sizeof c);
-    c.structSize = (uint32_t)sizeof c;
+    c.structSize = TESSERA_CAST_(uint32_t, sizeof c);
     return c;
 }
 
@@ -367,7 +401,7 @@ typedef struct TesseraContextInfo {
 static inline TesseraContextInfo tesseraDefaultContextInfo(void) {
     TesseraContextInfo i;
     memset(&i, 0, sizeof i);
-    i.structSize = (uint32_t)sizeof i;
+    i.structSize = TESSERA_CAST_(uint32_t, sizeof i);
     return i;
 }
 
@@ -399,7 +433,7 @@ typedef struct TesseraAdapterInfo {
 static inline TesseraAdapterInfo tesseraDefaultAdapterInfo(void) {
     TesseraAdapterInfo a;
     memset(&a, 0, sizeof a);
-    a.structSize = (uint32_t)sizeof a;
+    a.structSize = TESSERA_CAST_(uint32_t, sizeof a);
     return a;
 }
 
@@ -461,7 +495,7 @@ typedef struct TesseraNativeHandles {
 static inline TesseraNativeHandles tesseraDefaultNativeHandles(void) {
     TesseraNativeHandles h;
     memset(&h, 0, sizeof h);
-    h.structSize = (uint32_t)sizeof h;
+    h.structSize = TESSERA_CAST_(uint32_t, sizeof h);
     return h;
 }
 
@@ -559,7 +593,7 @@ typedef struct TesseraConfigInfo {
 static inline TesseraConfigInfo tesseraDefaultConfigInfo(void) {
     TesseraConfigInfo c;
     memset(&c, 0, sizeof c);
-    c.structSize = (uint32_t)sizeof c;
+    c.structSize = TESSERA_CAST_(uint32_t, sizeof c);
     return c;
 }
 
@@ -599,7 +633,7 @@ typedef struct TesseraWindowFormat {
 static inline TesseraWindowFormat tesseraDefaultWindowFormat(void) {
     TesseraWindowFormat w;
     memset(&w, 0, sizeof w);
-    w.structSize = (uint32_t)sizeof w;
+    w.structSize = TESSERA_CAST_(uint32_t, sizeof w);
     return w;
 }
 
@@ -639,7 +673,7 @@ typedef struct TesseraAttempt {
 static inline TesseraAttempt tesseraDefaultAttempt(void) {
     TesseraAttempt a;
     memset(&a, 0, sizeof a);
-    a.structSize = (uint32_t)sizeof a;
+    a.structSize = TESSERA_CAST_(uint32_t, sizeof a);
     return a;
 }
 
@@ -681,10 +715,10 @@ typedef struct TesseraProbeReport {
 static inline TesseraProbeReport tesseraDefaultProbeReport(void) {
     TesseraProbeReport r;
     memset(&r, 0, sizeof r);
-    r.structSize = (uint32_t)sizeof r;
-    r.info.structSize = (uint32_t)sizeof r.info;
+    r.structSize = TESSERA_CAST_(uint32_t, sizeof r);
+    r.info.structSize = TESSERA_CAST_(uint32_t, sizeof r.info);
     for (int i = 0; i < 16; ++i)
-        r.attempts[i].structSize = (uint32_t)sizeof r.attempts[i];
+        r.attempts[i].structSize = TESSERA_CAST_(uint32_t, sizeof r.attempts[i]);
     return r;
 }
 
@@ -834,7 +868,7 @@ typedef struct TesseraShareGroupInfo {
 static inline TesseraShareGroupInfo tesseraDefaultShareGroupInfo(void) {
     TesseraShareGroupInfo g;
     memset(&g, 0, sizeof g);
-    g.structSize = (uint32_t)sizeof g;
+    g.structSize = TESSERA_CAST_(uint32_t, sizeof g);
     return g;
 }
 
@@ -925,7 +959,7 @@ typedef struct TesseraNativeWindow {
 static inline TesseraNativeWindow tesseraDefaultNativeWindow(void) {
     TesseraNativeWindow w;
     memset(&w, 0, sizeof w);
-    w.structSize = (uint32_t)sizeof w;
+    w.structSize = TESSERA_CAST_(uint32_t, sizeof w);
     return w;
 }
 
@@ -962,7 +996,11 @@ TESSERA_API TesseraResult TESSERA_CALL tesseraResizeWindow(TesseraContext contex
 /** `applied` is read back from the driver; without this flag it is TESSERA_SWAP_UNKNOWN. */
 #define TESSERA_SWAP_CAP_READBACK 0x4u
 /** Value of a TesseraSwapControl field that is not known (INT32_MIN). */
+#ifdef __cplusplus
+#define TESSERA_SWAP_UNKNOWN static_cast<int32_t>(-2147483647 - 1)
+#else
 #define TESSERA_SWAP_UNKNOWN ((int32_t)(-2147483647 - 1))
+#endif
 
 typedef struct TesseraSwapControl {
     uint32_t structSize; /**< in: sizeof(TesseraSwapControl) */
@@ -982,7 +1020,7 @@ typedef struct TesseraSwapControl {
 static inline TesseraSwapControl tesseraDefaultSwapControl(void) {
     TesseraSwapControl s;
     memset(&s, 0, sizeof s);
-    s.structSize = (uint32_t)sizeof s;
+    s.structSize = TESSERA_CAST_(uint32_t, sizeof s);
     s.requested = TESSERA_SWAP_UNKNOWN;
     s.applied = TESSERA_SWAP_UNKNOWN;
     return s;

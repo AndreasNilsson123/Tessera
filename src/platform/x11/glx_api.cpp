@@ -7,6 +7,7 @@
 
 #include <tessera/tessera.h>
 
+#include "core/build_config.hpp"
 #include "core/log.hpp"
 
 namespace tessera::x11 {
@@ -21,12 +22,20 @@ const LinuxApi* loadApi() noexcept {
     try {
         auto* api = new LinuxApi(); // leaked on purpose, see header
         api->x11 = DynamicLibrary::open("libX11.so.6");
-        api->gl = DynamicLibrary::open("libGL.so.1");
-        if (!api->gl)
-            api->gl = DynamicLibrary::open("libGLX.so.0");
+        if (isSet(TESSERA_DEFAULT_GLX_LIBRARY)) {
+            // The build names the GL library (a vendored Mesa): that one or none, never the system's.
+            api->gl = DynamicLibrary::openPath(TESSERA_DEFAULT_GLX_LIBRARY);
+        } else {
+            api->gl = DynamicLibrary::open("libGL.so.1");
+            if (!api->gl)
+                api->gl = DynamicLibrary::open("libGLX.so.0");
+        }
         if (!api->x11 || !api->gl) {
             logf(TESSERA_LOG_INFO, "X11 backend unavailable: %s",
-                 !api->x11 ? "libX11.so.6 not found" : "libGL.so.1 not found");
+                 !api->x11
+                     ? "libX11.so.6 not found"
+                     : (isSet(TESSERA_DEFAULT_GLX_LIBRARY) ? "TESSERA_DEFAULT_GLX_LIBRARY could not be loaded"
+                                                           : "libGL.so.1 not found"));
             delete api;
             return nullptr;
         }

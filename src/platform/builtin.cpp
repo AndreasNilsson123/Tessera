@@ -20,22 +20,33 @@
 #if TESSERA_WITH_WGL
 #include "win32/wgl_backend.hpp"
 #endif
+#if defined(TESSERA_EXTRA_BACKENDS_HEADER)
+#include TESSERA_EXTRA_BACKENDS_HEADER // declares tessera::registerExtraBackends (docs/porting.md)
+#endif
 
 namespace tessera {
 namespace {
 
 /*
  * TESSERA_BACKEND=<name>[,<name>...] restricts and orders the backends (names: wgl, glx, egl, cgl, software).
- * Without it the platform default order applies and the first backend able to serve a request wins; one that
- * cannot serve it at all reports UNSUPPORTED and the next is tried. `software` (the CPU renderer, ADR 0015)
- * is known by name only: it is never part of the default order, so asking for "wgl,software" means "the GPU,
- * else the CPU".
+ * A build can carry the same list as TESSERA_DEFAULT_BACKENDS, used when the variable is not set (or
+ * ignored). Without it the platform default order applies and the first backend able to serve a request wins;
+ * one that cannot serve it at all reports UNSUPPORTED and the next is tried. `software` (the CPU renderer,
+ * ADR 0015) is known by name only: it is never part of the default order, so asking for "wgl,software" means
+ * "the GPU, else the CPU".
  */
 void applyBackendSelection(std::vector<std::shared_ptr<Backend>>& backends,
                            const std::vector<std::shared_ptr<Backend>>& byNameOnly) {
+    // The environment first (unless this build ignores it); else the list this build was compiled with, if
+    // any.
     std::string list;
-    if (!readEnv("TESSERA_BACKEND", list))
-        return;
+    const char* source = "TESSERA_BACKEND";
+    if (!readEnv("TESSERA_BACKEND", list)) {
+        if (!isSet(TESSERA_DEFAULT_BACKENDS))
+            return;
+        list = TESSERA_DEFAULT_BACKENDS;
+        source = "TESSERA_DEFAULT_BACKENDS";
+    }
 
     std::vector<std::shared_ptr<Backend>> selected;
     for (std::size_t start = 0; start <= list.size();) {
@@ -55,7 +66,7 @@ void applyBackendSelection(std::vector<std::shared_ptr<Backend>>& backends,
                 found = *extra;
         }
         if (!found)
-            logf(TESSERA_LOG_WARN, "TESSERA_BACKEND: no backend named '%s' in this build", name.c_str());
+            logf(TESSERA_LOG_WARN, "%s: no backend named '%s' in this build", source, name.c_str());
         else if (std::find(selected.begin(), selected.end(), found) == selected.end())
             selected.push_back(found);
     }
@@ -95,6 +106,11 @@ void registerBuiltinBackends(std::vector<std::shared_ptr<Backend>>& out, std::sh
             if (std::string(b->name()) == "software")
                 *software = b;
     }
+#if defined(TESSERA_EXTRA_BACKENDS_HEADER)
+    // Backends of the embedder's own, after the built-in ones (a port to a platform Tessera does not ship has
+    // no others).
+    registerExtraBackends(out);
+#endif
     applyBackendSelection(out, byNameOnly);
 }
 

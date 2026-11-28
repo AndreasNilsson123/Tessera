@@ -18,6 +18,11 @@ when compiling by hand), no `TESSERA_*` variable has any effect, for a product w
 library gets loaded. `tesseraGetBuildInfo` reports it (`TESSERA_BUILD_FLAG_NO_ENV`). System variables such as `DISPLAY` are not
 Tessera's and still apply. `scripts/check-env-policy.py` (ctest `env_policy`) keeps every `TESSERA_*` read behind one function.
 
+A source build can also carry its own defaults for `TESSERA_BACKEND` (`TESSERA_DEFAULT_BACKENDS`), `TESSERA_EGL_LIBRARY`
+(`TESSERA_DEFAULT_EGL_LIBRARY`) and `TESSERA_CGL_LIBRARY` (`TESSERA_DEFAULT_CGL_LIBRARY`), and the library of the GLX backend
+(`TESSERA_DEFAULT_GLX_LIBRARY`, which has no variable). The variable wins when it is set; with `TESSERA_NO_ENV` only the compiled-in
+default is left. See [sdk.md](sdk.md) ("Loader defaults").
+
 Tessera never writes to stdout or stderr; use `tesseraSetLogCallback` to see what it decided (backend, relaxed
 configurations, dropped requests).
 

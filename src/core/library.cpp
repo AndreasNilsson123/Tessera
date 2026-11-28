@@ -42,6 +42,12 @@ DynamicLibrary DynamicLibrary::openPath(const char* path) noexcept {
     const int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, wide, 1024);
     if (n <= 0)
         return lib;
+    // LoadLibraryEx with the "altered" search flags wants backslashes; a path written with forward slashes
+    // (the only spelling that survives a CMake or compiler command line unharmed,
+    // TESSERA_DEFAULT_EGL_LIBRARY) is the same file.
+    for (wchar_t* c = wide; *c; ++c)
+        if (*c == L'/')
+            *c = L'\\';
     // DLL_LOAD_DIR is only honoured with an absolute path (checked above); SYSTEM32 keeps the usual system
     // DLLs reachable.
     lib.handle_ = reinterpret_cast<void*>(

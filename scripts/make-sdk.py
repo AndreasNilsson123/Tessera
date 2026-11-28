@@ -53,11 +53,20 @@ EXTRA = [
     "cmake/TesseraOptions.cmake",
     "cmake/TesseraConfig.cmake.in",
     "cmake/tessera-embed.cmake",
+    "cmake/build-recipe.py",
     "docs/sdk.md",
+    "docs/porting.md",
+    "porting/null_backend/null_backend.hpp",
+    "porting/null_backend/null_backend.cpp",
+    "porting/conformance/tessera_conformance.c",
+    "bindings/java/src/jni/tessera_jni.cpp",  # the optional JNI glue (docs/sdk.md, "Java")
     "docs/abi-policy.md",
     "docs/environment.md",
     "docs/quirks.md",
+    "docs/adr/0015-loader-policy-and-software-backend.md",
     "docs/adr/0021-build-configuration-and-build-info.md",
+    "docs/adr/0022-features-loader-defaults-symbol-prefix.md",
+    "docs/adr/0023-recipe-contract-ports.md",
 ]
 
 README = """# Tessera {version} - source SDK
@@ -83,7 +92,11 @@ include(tessera-{version}-sdk-src/cmake/tessera-embed.cmake)
 target_link_libraries(my_app PRIVATE Tessera::tessera)
 ```
 
-`docs/sdk.md` explains both, the platform components in `cmake/sources.json`, and what is and is not done yet.
+C) Or no CMake at all: `python cmake/build-recipe.py` prints the exact compiler lines for MSVC, gcc or clang (`--run` executes them,
+`--unity` builds one file per component, `--json` gives them as data).
+
+`docs/sdk.md` explains these, the switches that decide what is built, the platform components in `cmake/sources.json`, and what is and
+is not done yet. `docs/porting.md` is for adding a backend of your own: `porting/` holds a template backend and a conformance suite.
 `docs/abi-policy.md` describes the C API and its stability rules. Only `include/tessera/` is public; everything under `src/` is
 private and may change in any release.
 
@@ -92,9 +105,10 @@ private and may change in any release.
 ```
 include/tessera/        the public C header (tessera.h) and the export macros
 src/                    the library (listed, file by file, in cmake/sources.json)
-cmake/                  the source manifest, the CMake that reads it, the embed entry point
+cmake/                  the source manifest, the CMake that reads it, the embed entry point, build-recipe.py
 CMakeLists.txt          builds the library on its own (shared by default) and as a subdirectory
-docs/                   sdk.md, abi-policy.md
+porting/                a template backend (null_backend/) and the conformance suite (conformance/)
+docs/                   sdk.md, porting.md, abi-policy.md, environment.md, quirks.md, adr/
 tessera-sdk.json        this archive: version, ABI, commit, components, every file with its SHA-256
 ```
 
@@ -392,11 +406,14 @@ def self_test():
         def fresh_tree(name):
             dst = os.path.join(tmp, name)
             os.makedirs(dst)
-            for item in ("src", "include", "cmake", "docs", "scripts"):
+            for item in ("src", "include", "cmake", "docs", "scripts", "porting"):
                 shutil.copytree(os.path.join(DEFAULT_ROOT, item), os.path.join(dst, item),
                                 ignore=shutil.ignore_patterns("__pycache__", "compat-samples", "abi"))
             for f in ("LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "CMakeLists.txt"):
                 shutil.copy(os.path.join(DEFAULT_ROOT, f), dst)
+            os.makedirs(os.path.join(dst, "bindings", "java", "src", "jni"))
+            shutil.copy(os.path.join(DEFAULT_ROOT, "bindings", "java", "src", "jni", "tessera_jni.cpp"),
+                        os.path.join(dst, "bindings", "java", "src", "jni"))
             return dst
 
         base = fresh_tree("base")
@@ -431,7 +448,7 @@ def self_test():
             if need not in expected:
                 failures.append(f"{need} is missing from the archive")
         for n in znames:
-            if n.startswith(("tests/", "tools/", "bindings/", "scripts/", "build/")):
+            if n.startswith(("tests/", "tools/", "bindings/", "scripts/", "build/")) and n != "bindings/java/src/jni/tessera_jni.cpp":
                 failures.append(f"{n} must not be in the minimal SDK")
             if b"\r" in zdata[n]:
                 failures.append(f"{n} has CR characters: line endings were not normalised")

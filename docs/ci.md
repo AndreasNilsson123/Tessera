@@ -45,6 +45,23 @@ CI job lowers `vm.mmap_rnd_bits`.
 - `lint`: the code base is formatted with clang-format 18.1.8 (the version CI pins; checked with `git ls-files '*.c' '*.cpp' '*.h' '*.hpp' | xargs clang-format --dry-run --Werror`, 0 violations). Run clang-format before committing. Do not let it reorder Windows headers: `<windows.h>` must precede `<psapi.h>` (guarded with `// clang-format off`). The Doxygen step needs `HAVE_DOT = NO`: the runner has no Graphviz.
 - No x86-64 macOS job, and no GPU job: real-driver coverage comes from local runs until a self-hosted runner exists.
 
+## Source SDK and portability jobs (Phase 13)
+
+These run in `ci.yml` and are described in [sdk.md](sdk.md); each says what it proves.
+
+| Job | Proves | Notes |
+|---|---|---|
+| `build` (every leg) | the normal tests, including `embed_*`, `features_*`, `defaults_*`, `prefix_*`, `linking_reexport`, `extra_backend_*`, `recipe_*`, `offline_*` | the recipe tests run with the leg's own compiler (gcc 13, clang 18, MSVC); those that need a tool the runner lacks skip |
+| `sdk-smoke` (Linux, Windows, macOS) | the archive builds from an empty directory every way listed in sdk.md, and the Python checks pass on it | zip and tar.gz; `sdk-same-everywhere` compares the file lists |
+| `cross-linux` | aarch64 (cross, built and linked) and 32-bit x86 build, and the strict warning sets pass on gcc 13 and clang 18 | fails if a target is skipped |
+| `cross-windows` | x86 builds and **runs**, x64 under `/W4 /analyze` and `/GR-`; ARM64 builds (informational: the image may lack the tools) | |
+| `cost-report` | the size and clean build time of each configuration, as the job summary and an artifact | the numbers belong to the runner |
+| `gl-linux-software`, `wgl-software`, `cgl-macos` (`-L gpu`) | the conformance suite runs against the real drivers of those runners | `conformance` skips (77) if no backend can make a context |
+| `java-linux`, `java-macos` | `java_jni_app_library`: the Java self-test against an application's own native library | |
+
+Locally: `ctest --preset ci` runs all of the above that need no GPU; `ctest -L gpu` adds `conformance`; `python scripts/sdk-smoke.py --archive <archive>` after
+`python scripts/make-sdk.py`; the `java` preset runs the Java ones.
+
 ## The Claude workflows
 
 | Workflow | Trigger | What it does | Cost control |

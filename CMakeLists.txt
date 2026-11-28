@@ -54,14 +54,37 @@ option(TESSERA_WITH_GLX "Build the X11 GLX backend" ${TESSERA_DEFAULT_GLX})
 option(TESSERA_WITH_EGL "Build the EGL backend (and with it the CPU renderer's code)" ${TESSERA_DEFAULT_EGL})
 option(TESSERA_WITH_CGL "Link the macOS CGL backend" ${TESSERA_DEFAULT_CGL})
 option(TESSERA_WITH_SOFTWARE "Register the CPU renderer (reached through EGL, never in the default order)" ${TESSERA_WITH_EGL})
+option(TESSERA_WITH_POOL "Build pre-warmed contexts (tesseraPrewarmContexts, tesseraPoolTopUp, ...)" ${TESSERA_DEFAULT_POOL})
+option(TESSERA_WITH_WINDOW_ATTACH "Allow contexts for somebody else's window (tesseraCreateContextForWindow, ...)" ${TESSERA_DEFAULT_WINDOW_ATTACH})
+option(TESSERA_WITH_TRACE "Record the attempt trace (tesseraGetAttempts)" ${TESSERA_DEFAULT_TRACE})
+option(TESSERA_WITH_QUIRKS "Build the driver quirk table" ${TESSERA_DEFAULT_QUIRKS})
+option(TESSERA_WITH_DXGI "Windows: list and choose display adapters through DXGI (needs dxgi1_6.h)" ${TESSERA_DEFAULT_DXGI})
 option(TESSERA_NO_ENV "Ignore every TESSERA_* environment variable (for products whose users' environment must not pick drivers)" OFF)
+set(TESSERA_SYMBOL_PREFIX "" CACHE STRING "Prefix for every exported function (acme_ gives acme_tesseraInit) and for the library file name, so that two copies can live in one process")
+if(NOT "${TESSERA_SYMBOL_PREFIX}" STREQUAL "" AND NOT "${TESSERA_SYMBOL_PREFIX}" MATCHES "^[A-Za-z_][A-Za-z0-9_]*$")
+    message(FATAL_ERROR "TESSERA_SYMBOL_PREFIX '${TESSERA_SYMBOL_PREFIX}' is not a C identifier fragment (letters, digits, underscore; not starting with a digit)")
+endif()
+# Defaults baked into the library for what the environment would otherwise choose (docs/sdk.md, "Loader defaults"). Empty = none.
+set(TESSERA_DEFAULT_BACKENDS "" CACHE STRING "Backend list used when TESSERA_BACKEND is not set, e.g. egl or wgl,software")
+set(TESSERA_DEFAULT_EGL_LIBRARY "" CACHE STRING "libEGL to load instead of the system's (a vendored ANGLE or Mesa); Windows: absolute path with forward slashes")
+set(TESSERA_DEFAULT_GLX_LIBRARY "" CACHE STRING "libGL the GLX backend loads instead of libGL.so.1 (a vendored Mesa)")
+set(TESSERA_DEFAULT_CGL_LIBRARY "" CACHE STRING "Library the CGL backend loads instead of the OpenGL framework")
+# Backends of the embedder's own (docs/porting.md).
+set(TESSERA_EXTRA_BACKENDS_HEADER "" CACHE STRING "A header that declares tessera::registerExtraBackends(): backends of your own, built into the library")
+set(TESSERA_EXTRA_SOURCES "" CACHE STRING "Absolute paths of the sources that implement them (a ;-separated list)")
+set(TESSERA_EXTRA_INCLUDE_DIRS "" CACHE STRING "Directories to find that header (and the sources' own headers) in (a ;-separated list)")
 tessera_check_switches()
 tessera_switches_are_custom(_tessera_custom_switches)
-if(_tessera_custom_switches AND TESSERA_BUILD_TESTS)
-    message(FATAL_ERROR "TESSERA_WITH_* / TESSERA_NO_ENV change what the library contains, and Tessera's own tests assume the "
-                        "platform defaults: set TESSERA_BUILD_TESTS=OFF (tests/embed and the SDK smoke test cover the switches).")
+if((_tessera_custom_switches OR NOT "${TESSERA_SYMBOL_PREFIX}" STREQUAL "") AND TESSERA_BUILD_TESTS)
+    message(FATAL_ERROR "TESSERA_WITH_* / TESSERA_NO_ENV / TESSERA_SYMBOL_PREFIX change what the library contains or what it is "
+                        "called, and Tessera's own tests assume the platform defaults: set TESSERA_BUILD_TESTS=OFF (tests/embed, "
+                        "tests/prefix and the SDK smoke test cover the switches).")
 endif()
 tessera_switch_definitions(TESSERA_SWITCH_DEFINITIONS)
+if(NOT "${TESSERA_SYMBOL_PREFIX}" STREQUAL "")
+    # The second definition renames the C++ namespace, so that two static copies never define the same internal symbol.
+    list(APPEND TESSERA_SWITCH_DEFINITIONS TESSERA_SYMBOL_PREFIX=${TESSERA_SYMBOL_PREFIX} tessera=${TESSERA_SYMBOL_PREFIX}tessera)
+endif()
 
 # The language level, PIC and visibility of Tessera's own targets are set per target (tessera_apply_options). These directory-wide
 # defaults only serve the test and tool targets of a stand-alone build, and are never set when Tessera is a subproject.
@@ -92,6 +115,12 @@ target_include_directories(tessera_core
     PUBLIC  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     PRIVATE src)
 target_compile_definitions(tessera_core PRIVATE TESSERA_BUILDING ${TESSERA_SWITCH_DEFINITIONS})
+if(NOT "${TESSERA_EXTRA_SOURCES}" STREQUAL "")
+    target_sources(tessera_core PRIVATE ${TESSERA_EXTRA_SOURCES})
+endif()
+if(NOT "${TESSERA_EXTRA_INCLUDE_DIRS}" STREQUAL "")
+    target_include_directories(tessera_core PRIVATE ${TESSERA_EXTRA_INCLUDE_DIRS})
+endif()
 if(TESSERA_TEST_HOOKS)
     target_compile_definitions(tessera_core PRIVATE TESSERA_TEST_HOOKS)
 endif()
@@ -111,7 +140,8 @@ add_library(tessera_cgl OBJECT ${TESSERA_CGL_SOURCES})
 target_include_directories(tessera_cgl
     PUBLIC  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     PRIVATE src)
-target_compile_definitions(tessera_cgl PRIVATE TESSERA_BUILDING)
+# The same definitions as the core (symbol prefix, loader defaults, TESSERA_NO_ENV): cgl_api.cpp reads them too.
+target_compile_definitions(tessera_cgl PRIVATE TESSERA_BUILDING ${TESSERA_SWITCH_DEFINITIONS})
 if(NOT TESSERA_BUILD_SHARED)
     target_compile_definitions(tessera_cgl PUBLIC TESSERA_STATIC)
 endif()
@@ -133,6 +163,9 @@ if(TESSERA_BUILD_JAVA)
     target_include_directories(tessera_jni PRIVATE include)
     target_include_directories(tessera_jni SYSTEM PRIVATE ${JNI_INCLUDE_DIRS})
     target_compile_definitions(tessera_jni PRIVATE TESSERA_BUILDING)
+    if(NOT "${TESSERA_SYMBOL_PREFIX}" STREQUAL "")
+        target_compile_definitions(tessera_jni PRIVATE TESSERA_SYMBOL_PREFIX=${TESSERA_SYMBOL_PREFIX} tessera=${TESSERA_SYMBOL_PREFIX}tessera)
+    endif()
     tessera_apply_options(tessera_jni)
     list(APPEND TESSERA_PLATFORM_OBJECTS $<TARGET_OBJECTS:tessera_jni>)
 endif()
@@ -159,10 +192,17 @@ target_include_directories(tessera
     PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
            $<INSTALL_INTERFACE:include>)
 
+if(NOT "${TESSERA_SYMBOL_PREFIX}" STREQUAL "")
+    # The code that calls the library must see the same names; and a second copy needs its own file name next to the first.
+    target_compile_definitions(tessera PUBLIC TESSERA_SYMBOL_PREFIX=${TESSERA_SYMBOL_PREFIX})
+    set(_tessera_output_name ${TESSERA_SYMBOL_PREFIX}tessera)
+else()
+    set(_tessera_output_name tessera)
+endif()
 set_target_properties(tessera PROPERTIES
     VERSION ${PROJECT_VERSION}
     SOVERSION ${PROJECT_VERSION_MAJOR}
-    OUTPUT_NAME tessera)
+    OUTPUT_NAME ${_tessera_output_name})
 
 # The source SDK archive (scripts/make-sdk.py) carries only the library: these three parts are add-ons that may be missing.
 if(TESSERA_BUILD_TESTS)

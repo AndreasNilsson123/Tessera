@@ -14,7 +14,7 @@ license Apache-2.0, copyright "Tessera contributors". Pre-1.0: the ABI may chang
 | `tessera-<v>.cdx.json` (CycloneDX SBOM: no third-party code is embedded) | same | generated |
 | `tessera-<v>-c-api-docs.zip`: HTML reference of `tessera.h` (Doxygen, warnings are errors) | `doxygen docs/Doxyfile` | built locally; the release workflow step has not run |
 | `SHA256SUMS`, `maven/` bundle with `.md5/.sha1/.sha256` (and `.asc` when signing) | same | generated; **signing and Central upload untested** |
-| `tessera-<v>-sdk-src.zip/.tar.gz`, `.cdx.json`: the source SDK (no binaries; see [sdk.md](sdk.md)) | `scripts/make-sdk.py --ref <tag>` | built and smoke-tested from an empty directory on Windows (MSVC) and Linux (gcc) with `scripts/sdk-smoke.py`; the `sdk` release job and the CI jobs have not run on a remote |
+| `tessera-<v>-sdk-src.zip/.tar.gz`, `.cdx.json`: the source SDK (no binaries; see [sdk.md](sdk.md)) | `scripts/make-sdk.py --ref <tag>` | built and smoke-tested from an empty directory on Windows (MSVC) and Linux (gcc) with `scripts/sdk-smoke.py` (the CMake ways, the switches, four prefixed copies, FetchContent, a template backend with the conformance suite, and the no-CMake recipe); CI results: see ROADMAP 13.6 |
 | Conan recipe `packaging/conan` | `conan create` | **verified** (build + consumer test on Linux) |
 | vcpkg port `packaging/vcpkg/ports/tessera` | - | **untested** (vcpkg could not be run here) |
 

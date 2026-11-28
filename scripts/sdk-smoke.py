@@ -7,12 +7,20 @@
 
 1. Unpacks the archive into a fresh directory outside any checkout and checks it against its own tessera-sdk.json: every file is
    there with the recorded SHA-256, nothing is extra, nothing is binary, no tests/tools/Java are inside.
-2. Builds it three ways, using only the unpacked copy as the source of Tessera:
+2. Builds it these ways, using only the unpacked copy as the source of Tessera:
      embed        a stand-in parent project include()s cmake/tessera-embed.cmake       (static library, parent's settings intact)
      subdirectory the same parent add_subdirectory()s the unpacked root                (the root CMakeLists.txt as a subproject)
      top-level    `cmake -S <unpacked>` builds the shared library on its own, installs it, and a separate project consumes the
                   installed package with find_package(Tessera); the library's exports are checked against the ABI baseline
-3. The first two link and run a C consumer; where the machine has an OpenGL driver, the consumer also creates a context from the
+     prefix       four copies of Tessera, three static in one executable and one inside a plugin library, each with its own
+                  TESSERA_SYMBOL_PREFIX, used side by side in one process (tests/prefix); and the root CMakeLists.txt built as a
+                  shared library with a prefix, whose exports must all carry it
+     fetch        FetchContent_Declare(URL <the archive>) + FetchContent_MakeAvailable, as a release download is used
+     extra        a port: the template backend of porting/ is added with TESSERA_EXTRA_BACKENDS_HEADER, every built-in backend left out,
+                  and the conformance suite of the archive is run against it
+     recipe       no CMake at all: cmake/build-recipe.py prints the compiler lines, tests/recipe/run.py runs exactly those (static, unity,
+                  and twice to compare the object files) and links the embed test's consumer against the result
+3. The embed and subdirectory builds link and run a C consumer; where the machine has an OpenGL driver, the consumer also creates a context from the
    library that was just built (without one it reports so, which is not a failure).
 
 The harness, i.e. the stand-in parent project, the package consumer and the ABI checker, comes from a checkout of the repository
@@ -105,7 +113,7 @@ def verify_contents(root):
             raise Failure(f"{path} does not match its recorded SHA-256")
         if b"\0" in data:
             raise Failure(f"{path} is a binary file: the source SDK must contain text only")
-        if path.startswith(("tests/", "tools/", "bindings/", "scripts/", "build/")):
+        if path.startswith(("tests/", "tools/", "bindings/", "scripts/", "build/")) and path != "bindings/java/src/jni/tessera_jni.cpp":
             raise Failure(f"{path}: the minimal SDK must not contain this")
     if info.get("dangling_doc_links"):
         raise Failure(f"the archive's own pages link to files it does not contain: {info['dangling_doc_links']}")
@@ -134,9 +142,13 @@ def main(argv):
 
     harness = os.path.abspath(args.harness)
     embed_src = os.path.join(harness, "tests", "embed")
+    prefix_src = os.path.join(harness, "tests", "prefix")
+    recipe_run = os.path.join(harness, "tests", "recipe", "run.py")
+    extra_src = os.path.join(harness, "tests", "extra_backend")
+    fetch_src = os.path.join(harness, "tests", "fetchcontent")
     package_consumer = os.path.join(harness, "packaging", "conan", "test_package")
     abi_check = os.path.join(harness, "scripts", "abi-check.py")
-    for p in (embed_src, package_consumer, abi_check):
+    for p in (embed_src, prefix_src, recipe_run, extra_src, fetch_src, package_consumer, abi_check):
         if not os.path.exists(p):
             print(f"sdk-smoke: the harness checkout lacks {p}", file=sys.stderr)
             return 2
@@ -190,6 +202,55 @@ def main(argv):
                 if "embedded Tessera" in line or "context" in line or line.strip().lstrip("-").strip().startswith("build:"):
                     say("  " + line.strip().lstrip("-").strip())
             results.append(f"build: {name}")
+
+        # Symbol prefix (ROADMAP 13.3): four copies side by side, and the root build with a prefix.
+        out = run("prefix: four copies of Tessera in one process", [
+            "cmake", "-DMODE=embed", "-DPARENT_STD=17", f"-DTESSERA_ROOT={root}", f"-DSRC={prefix_src}",
+            f"-DBIN={os.path.join(work, 'build-prefix')}", f"-DCONFIG={args.config}", "-DCONFIGURE_ARGS=",
+            f"-DEXPECT_BACKENDS={default_mask}", "-DEXPECT_NO_ENV=0", *gen, "-P", os.path.join(embed_src, "run.cmake")],
+            cwd=work, env=env)
+        for line in out.splitlines():
+            if "copies" in line or "context" in line:
+                say("  " + line.strip().lstrip("-").strip())
+        results.append("build: prefix (four copies)")
+        run("prefix: shared library built from the unpacked root", [
+            "cmake", f"-DTESSERA_ROOT={root}", f"-DBIN={os.path.join(work, 'build-prefix-shared')}", f"-DCONFIG={args.config}",
+            f"-DPYTHON={sys.executable}", f"-DABI_CHECK={abi_check}"] + (["-DGENERATOR=" + args.generator] if args.generator else []) +
+            ["-P", os.path.join(prefix_src, "shared.cmake")], cwd=work)
+        results.append("build: prefix (shared exports)")
+
+        # FetchContent with the archive itself as the URL: what a user of a release download does.
+        run("FetchContent: the archive as the source of Tessera", [
+            "cmake", "-DMODE=subdirectory", "-DPARENT_STD=20", f"-DTESSERA_ROOT={os.path.abspath(args.archive).replace(os.sep, '/')}", f"-DSRC={fetch_src}",
+            f"-DBIN={os.path.join(work, 'build-fetch')}", f"-DCONFIG={args.config}", "-DCONFIGURE_ARGS=",
+            f"-DEXPECT_BACKENDS={default_mask}", "-DEXPECT_NO_ENV=0", *gen, "-P", os.path.join(embed_src, "run.cmake")], cwd=work, env=env)
+        results.append("FetchContent from the archive")
+
+        # A port, end to end: the template backend and the conformance suite of the archive's own porting/ directory.
+        no_native = {"win32": ["-DTESSERA_WITH_WGL=OFF", "-DTESSERA_WITH_EGL=OFF"], "darwin": ["-DTESSERA_WITH_CGL=OFF"]}.get(
+            sys.platform, ["-DTESSERA_WITH_GLX=OFF", "-DTESSERA_WITH_EGL=OFF"])
+        out = run("extra backend: the null backend added to the unpacked SDK, conformance suite run against it", [
+            "cmake", "-DMODE=embed", "-DPARENT_STD=17", f"-DTESSERA_ROOT={root}", f"-DSRC={extra_src}",
+            f"-DBIN={os.path.join(work, 'build-extra')}", f"-DCONFIG={args.config}", "-DCONFIGURE_ARGS=" + "|".join(no_native),
+            "-DEXPECT_BACKENDS=0", "-DEXPECT_NO_ENV=0", *gen, "-P", os.path.join(embed_src, "run.cmake")], cwd=work, env=env)
+        for line in out.splitlines():
+            if "passed," in line:
+                say("  " + line.strip().lstrip("-").strip())
+        results.append("extra backend (conformance)")
+
+        # No CMake at all: the compiler lines of the archive's own cmake/build-recipe.py, run by the harness.
+        recipe_compilers = ["msvc"] if sys.platform == "win32" else (["clang"] if sys.platform == "darwin" else ["gcc", "clang"])
+        for compiler in recipe_compilers:
+            for label, extra in (("static", []), ("unity", ["--unity"]), ("deterministic", ["--unity", "--deterministic"])):
+                proc = subprocess.run([sys.executable, recipe_run, "--root", root, "--compiler", compiler, "--work",
+                                       os.path.join(work, f"build-recipe-{compiler}-{label}"), "--expect-backends", str(default_mask),
+                                       "--consumer-dir", embed_src] + extra, cwd=work, capture_output=True, text=True, errors="replace")
+                say(f"recipe: {compiler} {label}: " + ("skipped, not installed" if proc.returncode == 77 else
+                                                       "passed" if proc.returncode == 0 else "FAILED"))
+                if proc.returncode not in (0, 77):
+                    raise Failure(f"the no-CMake recipe ({compiler}, {label}) failed:\n" + (proc.stdout + proc.stderr)[-3000:])
+                if proc.returncode == 0:
+                    results.append(f"recipe: {compiler} {label}")
 
         # Top level: the SDK's own root CMakeLists.txt, shared library, install, consumed through find_package.
         top = os.path.join(work, "build-top")

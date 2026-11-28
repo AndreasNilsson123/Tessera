@@ -11,6 +11,16 @@
 #include "boundary.hpp"
 #include "thread_affinity.hpp"
 
+/*
+ * The version of this C++ interface (ContextObject, Backend, and the helpers a backend uses: format_rank.hpp,
+ * foreign_state.hpp, trace.hpp, error.hpp). It is a source interface for backends that live in an embedder's
+ * tree (ROADMAP 13.5, docs/porting.md), NOT part of the C ABI: it is not exported from shared builds and may
+ * change in any release, in which case this number goes up. A backend written for another number does not
+ * compile (`static_assert(TESSERA_BACKEND_API_VERSION == 1)` at the top of its header says what it was
+ * written for).
+ */
+#define TESSERA_BACKEND_API_VERSION 1
+
 namespace tessera {
 
 /* A native context owned by a backend. Destruction releases the native resources. */
@@ -62,6 +72,14 @@ class ContextObject {
         return TESSERA_ERROR_UNSUPPORTED;
     }
 
+    /* Which C++ class this object is, without RTTI (Tessera builds with -fno-rtti too, ROADMAP 13.4). A
+     * backend's context class says TESSERA_CONTEXT_CLASS_TAG; contextCast<T>() then recovers it from a
+     * ContextObject, or says "not mine" (a context of another backend). Classes that do not say it (test
+     * fakes) are never cast to. */
+    virtual const void* classTag() const noexcept {
+        return nullptr;
+    }
+
     ContextAffinity affinity;
 
     // ---- bookkeeping owned by the core (set by Runtime right after creation; backends leave it alone)
@@ -74,6 +92,28 @@ class ContextObject {
     std::atomic<bool> lost{false};
     std::atomic<int32_t> lostStatus{TESSERA_RESET_NONE};
 };
+
+/* In the body of a context class that backends downcast to (see ContextObject::classTag). The tag is the
+ * address of a variable that only this class has. */
+#define TESSERA_CONTEXT_CLASS_TAG                                                                            \
+    static const void* classTagValue() noexcept {                                                            \
+        static const char tag = 0;                                                                           \
+        return &tag;                                                                                         \
+    }                                                                                                        \
+    const void* classTag() const noexcept override {                                                         \
+        return classTagValue();                                                                              \
+    }
+
+/* The context as a T, or null if it is not one (it belongs to another backend). T has
+ * TESSERA_CONTEXT_CLASS_TAG. */
+template <class T> std::shared_ptr<T> contextCast(const std::shared_ptr<ContextObject>& p) noexcept {
+    if (!p || p->classTag() != T::classTagValue())
+        return std::shared_ptr<T>();
+    return std::static_pointer_cast<T>(p);
+}
+template <class T> const T* contextCast(const ContextObject& p) noexcept {
+    return p.classTag() == T::classTagValue() ? static_cast<const T*>(&p) : nullptr;
+}
 
 /*
  * A platform backend (WGL, GLX, EGL, CGL, ...). Implementations must:

@@ -13,7 +13,8 @@
   ],
   "public_headers": [
     "include/tessera/tessera.h",
-    "include/tessera/tessera_export.h"
+    "include/tessera/tessera_export.h",
+    "include/tessera/tessera_prefix.h"
   ],
   "components": [
     {

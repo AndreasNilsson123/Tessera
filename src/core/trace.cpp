@@ -2,10 +2,15 @@
 // Copyright 2026 Tessera contributors
 #include "trace.hpp"
 
+#include "build_config.hpp"
+
 #include <cstring>
 #include <vector>
 
 namespace tessera {
+
+#if TESSERA_WITH_TRACE
+
 namespace {
 struct Trace {
     std::vector<TesseraAttempt> steps;
@@ -76,5 +81,22 @@ int traceCopy(TesseraAttempt* out, int capacity) noexcept {
     }
     return n;
 }
+
+#else
+
+// Built without the attempt trace (TESSERA_WITH_TRACE=0): nothing is recorded, and tesseraGetAttempts says
+// so.
+void traceBegin() noexcept {}
+void traceBackend(const char*) noexcept {}
+void traceNote(std::string_view) noexcept {}
+void traceAdd(uint32_t, int32_t, uint64_t, uint32_t, int, int, std::string_view) noexcept {}
+int traceCount() noexcept {
+    return 0;
+}
+int traceCopy(TesseraAttempt*, int) noexcept {
+    return 0;
+}
+
+#endif // TESSERA_WITH_TRACE
 
 } // namespace tessera

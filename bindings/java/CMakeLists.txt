@@ -106,9 +106,10 @@ endif()
 
 # Registers a test that runs `java @<argfile>`. The argfile (generated, so it can use generator expressions) carries the
 # JVM options, the classpath and the main class: nothing with a path separator ever reaches a command line.
-#   tessera_java_test(<name> <main class> BINDING jni|ffm [NATIVE_LIB] CLASSPATH <entries...> [NATIVE_ACCESS])
+#   tessera_java_test(<name> <main class> BINDING jni|ffm [NATIVE_LIB | NATIVE_TARGET <target>] CLASSPATH <entries...> [NATIVE_ACCESS])
+# NATIVE_LIB: the library built here; NATIVE_TARGET: another native library that carries the JNI glue (an application's own).
 function(tessera_java_test name main_class)
-    cmake_parse_arguments(T "NATIVE_LIB;NATIVE_ACCESS" "BINDING" "CLASSPATH;MODULE_PATH;JVM_OPTIONS" ${ARGN})
+    cmake_parse_arguments(T "NATIVE_LIB;NATIVE_ACCESS" "BINDING;NATIVE_TARGET" "CLASSPATH;MODULE_PATH;JVM_OPTIONS" ${ARGN})
     string(JOIN "${JAVA_CP_SEP}" classpath ${T_CLASSPATH})
     set(content "")
     if(T_NATIVE_ACCESS)
@@ -124,6 +125,9 @@ function(tessera_java_test name main_class)
     string(APPEND content "-Dtessera.binding=${T_BINDING}\n")
     if(T_NATIVE_LIB)
         string(APPEND content "\"-Dtessera.library.path=$<TARGET_FILE:tessera>\"\n")
+    endif()
+    if(T_NATIVE_TARGET)
+        string(APPEND content "\"-Dtessera.library.path=$<TARGET_FILE:${T_NATIVE_TARGET}>\"\n")
     endif()
     string(APPEND content "-cp\n\"${classpath}\"\n${main_class}\n")
     # One file per configuration: the content names this configuration's library (a multi-config generator would otherwise
@@ -165,6 +169,22 @@ if(BUILD_TESTING AND TESSERA_BUILD_TESTS)
         list(APPEND JAVA_TESTS java_ffm java_ffm_embedded java_shutdown_ffm)
         list(APPEND JAVA_SHUTDOWN_TESTS java_shutdown_ffm)
     endif()
+    # An application that owns its native library (ROADMAP 13.7 e): the JNI glue and a STATIC copy of Tessera inside a shared library that
+    # is not Tessera's own, loaded through -Dtessera.library.path. Same self-test, same shutdown test. (The FFM binding looks the C API
+    # up by name in the library, so it would need the C API re-exported from there, docs/sdk.md "Linking modes"; it is not run here.)
+    set(TESSERA_EMBED_TARGET tessera_in_app)
+    include(${PROJECT_SOURCE_DIR}/cmake/tessera-embed.cmake)
+    add_library(tessera_app_native SHARED ${CMAKE_CURRENT_SOURCE_DIR}/src/jni/tessera_jni.cpp)
+    target_include_directories(tessera_app_native SYSTEM PRIVATE ${JNI_INCLUDE_DIRS})
+    target_link_libraries(tessera_app_native PRIVATE tessera_in_app)
+    tessera_apply_options(tessera_app_native)
+    set_target_properties(tessera_app_native PROPERTIES OUTPUT_NAME my_app_native)
+    tessera_java_test(java_jni_app_library io.github.andreasnilsson123.tessera.SelfTest BINDING jni NATIVE_TARGET tessera_app_native
+        CLASSPATH ${_cp} ${_native_access})
+    tessera_java_test(java_shutdown_app_library io.github.andreasnilsson123.tessera.ShutdownTest BINDING jni NATIVE_TARGET tessera_app_native
+        CLASSPATH ${_cp} ${_native_access})
+    list(APPEND JAVA_TESTS java_jni_app_library)
+    list(APPEND JAVA_SHUTDOWN_TESTS java_shutdown_app_library)
     # They need a real OpenGL driver, like the other integration tests.
     set_tests_properties(${JAVA_TESTS} PROPERTIES LABELS "gpu;java" TIMEOUT 180)
     set_tests_properties(${JAVA_LOST_TESTS} PROPERTIES LABELS "gpu;java" TIMEOUT 120 SKIP_RETURN_CODE 77 ENVIRONMENT "TESSERA_TEST_LOSE_ON_SWAP=1")

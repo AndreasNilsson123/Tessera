@@ -8,9 +8,12 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#include "core/build_config.hpp"
 #include <windows.h>
 // clang-format off
+#if TESSERA_WITH_DXGI
 #include <dxgi1_6.h>
+#endif
 // clang-format on
 
 #include <cstring>
@@ -21,6 +24,7 @@
 namespace tessera::win32 {
 namespace {
 
+#if TESSERA_WITH_DXGI
 using PfnCreateFactory1 = HRESULT(WINAPI*)(REFIID, void**);
 
 std::string toUtf8(const wchar_t* w) {
@@ -69,6 +73,7 @@ IDXGIFactory1* createFactory(std::string& error) {
     }
     return factory;
 }
+#endif // TESSERA_WITH_DXGI
 
 bool vendorOwns(uint32_t vendorId, const std::string& text) {
     const auto has = [&text](const char* needle) { return text.find(needle) != std::string::npos; };
@@ -183,6 +188,7 @@ std::string hybridAdvisory(const std::vector<AdapterInfo>& all, const char* vend
            "Display > Graphics";
 }
 
+#if TESSERA_WITH_DXGI
 std::vector<AdapterInfo> enumerateAdapters(std::string& error) {
     std::vector<AdapterInfo> all;
     IDXGIFactory1* factory = createFactory(error);
@@ -265,6 +271,18 @@ bool resolveAdapter(const TesseraContextConfig& c, AdapterInfo& out, std::string
     out = *best;
     return true;
 }
+#else
+// Built without DXGI (TESSERA_WITH_DXGI=0): no adapter is known, so none can be listed, named or verified.
+std::vector<AdapterInfo> enumerateAdapters(std::string& error) {
+    error = "this build of Tessera has no DXGI (TESSERA_WITH_DXGI=0)";
+    return {};
+}
+
+bool resolveAdapter(const TesseraContextConfig&, AdapterInfo&, std::string& error) {
+    error = "this build of Tessera has no DXGI (TESSERA_WITH_DXGI=0), so a display adapter cannot be chosen";
+    return false;
+}
+#endif // TESSERA_WITH_DXGI
 
 std::string verifyAdapter(const AdapterInfo& wanted, const std::vector<AdapterInfo>& all, const char* vendor,
                           const char* renderer) {

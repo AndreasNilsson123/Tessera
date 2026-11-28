@@ -10,6 +10,7 @@
 #include <cstring>
 
 #include "boundary.hpp"
+#include "build_config.hpp"
 #include "config.hpp"
 #include "log.hpp"
 #include "platform/common/format_rank.hpp"
@@ -418,6 +419,7 @@ TesseraResult Runtime::registerContext(const TesseraContextConfig& config,
     return TESSERA_SUCCESS;
 }
 
+#if TESSERA_WITH_POOL
 namespace {
 /* Two requests are interchangeable for pooling when every field that shapes the context is equal. */
 bool sameRequest(const TesseraContextConfig& a, const TesseraContextConfig& b) {
@@ -448,6 +450,28 @@ std::size_t Runtime::pooledContexts() const {
     std::lock_guard<std::mutex> lock(poolMutex_);
     return pool_.size();
 }
+#else
+// Built without the pool (TESSERA_WITH_POOL=0): nothing is ever pooled, and asking for it is UNSUPPORTED.
+std::shared_ptr<ContextObject> Runtime::takeFromPool(const TesseraContextConfig&) {
+    return nullptr;
+}
+std::size_t Runtime::pooledContexts() const {
+    return 0;
+}
+std::size_t Runtime::pooledContextsFor(const TesseraContextConfig&) const {
+    return 0;
+}
+std::size_t Runtime::clearPool() {
+    return 0;
+}
+TesseraResult Runtime::topUp(const TesseraContextConfig&, int32_t, int32_t& created) {
+    created = 0;
+    return fail(TESSERA_ERROR_UNSUPPORTED, "this build of Tessera has no context pool (TESSERA_WITH_POOL=0)");
+}
+TesseraResult Runtime::prewarm(const TesseraContextConfig&, int32_t) {
+    return fail(TESSERA_ERROR_UNSUPPORTED, "this build of Tessera has no context pool (TESSERA_WITH_POOL=0)");
+}
+#endif
 
 TesseraResult Runtime::createWith(const TesseraContextConfig& config, bool usePool, const Attempt& attempt,
                                   TesseraContext& out) {
@@ -511,6 +535,7 @@ TesseraResult Runtime::createContextForWindow(const TesseraContextConfig& config
         out);
 }
 
+#if TESSERA_WITH_POOL
 std::size_t Runtime::pooledContextsFor(const TesseraContextConfig& config) const {
     std::lock_guard<std::mutex> lock(poolMutex_);
     std::size_t n = 0;
@@ -572,6 +597,7 @@ TesseraResult Runtime::prewarm(const TesseraContextConfig& config, int32_t count
     }
     return TESSERA_SUCCESS;
 }
+#endif // TESSERA_WITH_POOL
 
 TesseraResult Runtime::probe(const TesseraContextConfig& config, TesseraProbeReport& report) {
     report.result = TESSERA_SUCCESS;

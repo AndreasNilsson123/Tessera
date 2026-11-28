@@ -29,8 +29,11 @@ bool WindowHost::start(std::string& error) {
 
     static std::atomic<unsigned> counter{0};
     wchar_t name[96];
-    std::swprintf(name, sizeof name / sizeof name[0], L"TesseraHost_%p_%u", static_cast<void*>(module),
-                  counter.fetch_add(1));
+    // The counter's own address is part of the name: two copies of Tessera in one module (ROADMAP 13.3,
+    // symbol prefix) each have their own counter, both starting at 0, and a class name may be registered only
+    // once per module.
+    std::swprintf(name, sizeof name / sizeof name[0], L"TesseraHost_%p_%p_%u", static_cast<void*>(module),
+                  static_cast<void*>(&counter), counter.fetch_add(1));
     className_ = name;
 
     WNDCLASSEXW wc = {};

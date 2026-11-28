@@ -68,8 +68,8 @@ static_assert(sizeof(TesseraContextConfig) == 176 && offsetof(TesseraContextConf
 static_assert(sizeof(TesseraBuildInfo) == 176 && offsetof(TesseraBuildInfo, backends) == 20 &&
                   offsetof(TesseraBuildInfo, flags) == 24 && offsetof(TesseraBuildInfo, cxxStandard) == 28 &&
                   offsetof(TesseraBuildInfo, compiler) == 32 && offsetof(TesseraBuildInfo, target) == 96 &&
-                  offsetof(TesseraBuildInfo, reserved) == 128,
-              "TesseraBuildInfo layout (0.17.0)");
+                  offsetof(TesseraBuildInfo, features) == 128 && offsetof(TesseraBuildInfo, reserved) == 136,
+              "TesseraBuildInfo layout (0.17.0; 0.18.0 took 8 bytes of its reserved space for `features`)");
 
 // tesseraGetBuildInfo describes whatever build of the library this test is linked against, so it checks what
 // is true of every build; which backends a particular configuration has is checked by tests/embed
@@ -88,6 +88,10 @@ static void testBuildInfo() {
     CHECK(info.cxxStandard >= 201703);
     CHECK(info.compiler[0] != '\0' && std::strlen(info.compiler) < sizeof info.compiler);
     CHECK(std::strchr(info.target, '-') != nullptr);
+    constexpr uint32_t kAllFeatures = TESSERA_FEATURE_POOL | TESSERA_FEATURE_WINDOW_ATTACH |
+                                      TESSERA_FEATURE_DXGI | TESSERA_FEATURE_TRACE | TESSERA_FEATURE_QUIRKS;
+    CHECK((info.features & ~kAllFeatures) == 0);
+    CHECK(info.reserved0 == 0);
     for (uint64_t r : info.reserved)
         CHECK(r == 0);
 

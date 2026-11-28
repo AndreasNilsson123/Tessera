@@ -4,6 +4,7 @@
 
 #include <tessera/tessera.h>
 
+#include "core/build_config.hpp"
 #include "core/env.hpp"
 #include "core/log.hpp"
 
@@ -20,7 +21,8 @@ const CglApi* loadApi() noexcept {
         auto* api = new CglApi(); // leaked on purpose: other components in the process use the same framework
         std::string path;
         if (!readEnv("TESSERA_CGL_LIBRARY", path))
-            path = "/System/Library/Frameworks/OpenGL.framework/OpenGL";
+            path = isSet(TESSERA_DEFAULT_CGL_LIBRARY) ? TESSERA_DEFAULT_CGL_LIBRARY
+                                                      : "/System/Library/Frameworks/OpenGL.framework/OpenGL";
         api->lib = DynamicLibrary::open(path.c_str());
         if (!api->lib) {
             logf(TESSERA_LOG_INFO, "CGL backend unavailable: cannot load %s", path.c_str());

@@ -10,6 +10,7 @@
 #include <mutex>
 #include <set>
 
+#include "core/build_config.hpp"
 #include "core/env.hpp"
 #include "core/log.hpp"
 #include "core/trace.hpp"
@@ -18,9 +19,11 @@ namespace tessera {
 
 const std::vector<QuirkEntry>& quirkTable() {
     static const std::vector<QuirkEntry> table = {
+#if TESSERA_WITH_QUIRKS
 #define QUIRK(...) {__VA_ARGS__},
 #include "quirks.def"
 #undef QUIRK
+#endif
     };
     return table;
 }
@@ -156,6 +159,7 @@ void parseQuirkSwitches(const std::string& value, bool& allOff, std::vector<std:
 }
 
 bool quirkApplies(const char* id, const DriverIdentity& identity) {
+    // Built without the quirk table (TESSERA_WITH_QUIRKS=0) it is empty and nothing ever applies.
     const QuirkEntry* entry = nullptr;
     for (const QuirkEntry& e : quirkTable())
         if (std::strcmp(e.id, id) == 0)

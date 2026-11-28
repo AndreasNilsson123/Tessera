@@ -26,6 +26,25 @@ uint32_t compiledBackends() {
     return mask;
 }
 
+} // namespace
+
+uint32_t compiledFeatures() {
+    uint32_t features = 0;
+    if (TESSERA_WITH_POOL)
+        features |= TESSERA_FEATURE_POOL;
+    if (TESSERA_WITH_WINDOW_ATTACH)
+        features |= TESSERA_FEATURE_WINDOW_ATTACH;
+    if (TESSERA_WITH_DXGI)
+        features |= TESSERA_FEATURE_DXGI;
+    if (TESSERA_WITH_TRACE)
+        features |= TESSERA_FEATURE_TRACE;
+    if (TESSERA_WITH_QUIRKS)
+        features |= TESSERA_FEATURE_QUIRKS;
+    return features;
+}
+
+namespace {
+
 uint32_t buildFlags() {
     uint32_t flags = 0;
 #if defined(TESSERA_NO_ENV)
@@ -37,6 +56,13 @@ uint32_t buildFlags() {
 #if defined(TESSERA_TEST_HOOKS)
     flags |= TESSERA_BUILD_FLAG_TEST_HOOKS;
 #endif
+#if defined(TESSERA_SYMBOL_PREFIX)
+    flags |= TESSERA_BUILD_FLAG_SYMBOL_PREFIX;
+#endif
+    if (hasPinnedDefaults())
+        flags |= TESSERA_BUILD_FLAG_PINNED_DEFAULTS;
+    if (hasExtraBackends())
+        flags |= TESSERA_BUILD_FLAG_EXTRA_BACKENDS;
     return flags;
 }
 
@@ -107,6 +133,7 @@ TESSERA_API TesseraResult TESSERA_CALL tesseraGetBuildInfo(TesseraBuildInfo* out
         full.abiVersion = TESSERA_ABI_VERSION;
         full.backends = tessera::compiledBackends();
         full.flags = tessera::buildFlags();
+        full.features = tessera::compiledFeatures();
         full.cxxStandard = tessera::cxxStandard();
         tessera::describeCompiler(full.compiler);
         tessera::describeTarget(full.target);

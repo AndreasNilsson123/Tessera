@@ -20,6 +20,8 @@ if(Python3_Interpreter_FOUND)
     # The source SDK generator: byte-identical rebuilds, contents and hashes, LF-normalised, refuses unlisted/binary/missing files.
     add_test(NAME sdk_make_selftest COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/make-sdk.py --self-test)
     # Every TESSERA_* environment variable is read through one function, so TESSERA_NO_ENV can switch them all off.
+    add_test(NAME offline_check COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/check-offline.py)
+    add_test(NAME offline_selftest COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/check-offline.py --self-test)
     add_test(NAME env_policy COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/check-env-policy.py)
     add_test(NAME env_policy_selftest COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/check-env-policy.py --self-test)
     add_test(NAME release_check_selftest COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/release-check.py --self-test)
@@ -61,6 +63,16 @@ endif()
 set(_embed_std_subdirectory 20)
 set(_embed_std_embed 17)
 function(tessera_add_embed_test name mode parent_std configure_args expect_backends expect_no_env)
+    # An optional seventh argument names another stand-in parent project under tests/ (tests/prefix); an optional eighth is more
+    # environment for the consumer, NAME=value pairs separated by '|' (see tests/embed/consumer.c).
+    set(_src embed)
+    if(ARGC GREATER 6)
+        set(_src ${ARGV6})
+    endif()
+    set(_extra_env "")
+    if(ARGC GREATER 7)
+        set(_extra_env "${ARGV7}")
+    endif()
     add_test(NAME ${name}
         COMMAND ${CMAKE_COMMAND}
             -DMODE=${mode}
@@ -68,8 +80,11 @@ function(tessera_add_embed_test name mode parent_std configure_args expect_backe
             "-DCONFIGURE_ARGS=${configure_args}"
             -DEXPECT_BACKENDS=${expect_backends}
             -DEXPECT_NO_ENV=${expect_no_env}
+            "-DEXTRA_ENV=${_extra_env}"
+            -DPYTHON=${Python3_EXECUTABLE}
+            -DABI_CHECK=${PROJECT_SOURCE_DIR}/scripts/abi-check.py
             -DTESSERA_ROOT=${PROJECT_SOURCE_DIR}
-            -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/embed
+            -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/${_src}
             -DBIN=${CMAKE_CURRENT_BINARY_DIR}/${name}
             -DGENERATOR=${CMAKE_GENERATOR}
             -DCONFIG=$<CONFIG>
@@ -102,6 +117,183 @@ else()
     set(_embed_all_off "-DTESSERA_WITH_CGL=OFF|-DTESSERA_NO_ENV=ON")
 endif()
 tessera_add_embed_test(embed_no_backends_no_env subdirectory ${_embed_std_subdirectory} "${_embed_all_off}" 0 1)
+
+# A port, end to end (ROADMAP 13.5): a vendoring project adds the "null" backend (porting/null_backend) through TESSERA_EXTRA_BACKENDS_HEADER with
+# every built-in backend switched off, and the conformance suite runs against it. See docs/porting.md.
+if(WIN32)
+    set(_extra_off "-DTESSERA_WITH_WGL=OFF|-DTESSERA_WITH_EGL=OFF")
+elseif(APPLE)
+    set(_extra_off "-DTESSERA_WITH_CGL=OFF")
+else()
+    set(_extra_off "-DTESSERA_WITH_GLX=OFF|-DTESSERA_WITH_EGL=OFF")
+endif()
+tessera_add_embed_test(extra_backend_null embed ${_embed_std_embed} "${_extra_off}" 0 0 extra_backend)
+# ... and through the root CMakeLists.txt, in a build with the test hooks, so that the suite's context-loss check runs too.
+tessera_add_embed_test(extra_backend_null_loss subdirectory ${_embed_std_subdirectory} "${_extra_off}|-DTESSERA_TEST_HOOKS=ON" 0 0 extra_backend)
+
+# FetchContent (ROADMAP 13.7 a): the recipe of docs/sdk.md, with the checkout as the "download". scripts/sdk-smoke.py runs it on the archive.
+tessera_add_embed_test(recipe_fetchcontent subdirectory ${_embed_std_subdirectory} "" ${_embed_default_backends} 0 fetchcontent)
+
+# Feature switches (ROADMAP 13.3): the optional parts of the library. The default build has all of them (DXGI: Windows only); a build
+# with every one left out reports none, and the consumer checks that the entry points of what is missing answer UNSUPPORTED.
+if(WIN32)
+    set(_embed_features_default 31) # POOL | WINDOW_ATTACH | DXGI | TRACE | QUIRKS
+    set(_embed_features_off "-DTESSERA_WITH_POOL=OFF|-DTESSERA_WITH_WINDOW_ATTACH=OFF|-DTESSERA_WITH_TRACE=OFF|-DTESSERA_WITH_QUIRKS=OFF|-DTESSERA_WITH_DXGI=OFF")
+    set(_embed_features_no_pool 30)
+    set(_embed_features_no_trace 23)
+else()
+    set(_embed_features_default 27) # POOL | WINDOW_ATTACH | TRACE | QUIRKS
+    set(_embed_features_off "-DTESSERA_WITH_POOL=OFF|-DTESSERA_WITH_WINDOW_ATTACH=OFF|-DTESSERA_WITH_TRACE=OFF|-DTESSERA_WITH_QUIRKS=OFF")
+    set(_embed_features_no_pool 26)
+    set(_embed_features_no_trace 19)
+endif()
+tessera_add_embed_test(features_default embed ${_embed_std_embed} "" ${_embed_default_backends} 0 embed
+    "TESSERA_EXPECT_FEATURES=${_embed_features_default}")
+tessera_add_embed_test(features_all_off subdirectory ${_embed_std_subdirectory} "${_embed_features_off}" ${_embed_default_backends} 0 embed
+    "TESSERA_EXPECT_FEATURES=0")
+tessera_add_embed_test(features_no_pool embed ${_embed_std_embed} "-DTESSERA_WITH_POOL=OFF" ${_embed_default_backends} 0 embed
+    "TESSERA_EXPECT_FEATURES=${_embed_features_no_pool}")
+tessera_add_embed_test(features_no_trace embed ${_embed_std_embed} "-DTESSERA_WITH_TRACE=OFF" ${_embed_default_backends} 0 embed
+    "TESSERA_EXPECT_FEATURES=${_embed_features_no_trace}")
+
+# Loader defaults (ROADMAP 13.3): a backend list and library paths baked into the build. TESSERA_BACKEND is still stronger than
+# the baked-in list (the first leg: the consumer's environment check sets TESSERA_BACKEND=bogus and must see it honoured), and
+# under TESSERA_NO_ENV only the baked-in list is left (the second). A library path that does not load is not replaced by the
+# system's: the backend is unavailable and the request fails with UNSUPPORTED.
+set(_embed_pinned_log "TESSERA_DEFAULT_BACKENDS: no backend named 'bogus_default'")
+tessera_add_embed_test(defaults_backend_list embed ${_embed_std_embed} "-DTESSERA_DEFAULT_BACKENDS=bogus_default"
+    ${_embed_default_backends} 0 embed
+    "TESSERA_EXPECT_PINNED=1|TESSERA_EXPECT_LOG=${_embed_pinned_log}|TESSERA_EXPECT_UNSUPPORTED=1")
+tessera_add_embed_test(defaults_backend_list_no_env embed ${_embed_std_embed}
+    "-DTESSERA_DEFAULT_BACKENDS=bogus_default|-DTESSERA_NO_ENV=ON" ${_embed_default_backends} 1 embed
+    "TESSERA_EXPECT_PINNED=1|TESSERA_EXPECT_LOG=${_embed_pinned_log}|TESSERA_EXPECT_UNSUPPORTED=1")
+if(WIN32)
+    tessera_add_embed_test(defaults_library_pinned embed ${_embed_std_embed}
+        "-DTESSERA_DEFAULT_BACKENDS=egl|-DTESSERA_DEFAULT_EGL_LIBRARY=C:/tessera-test-nonexistent/libEGL.dll"
+        ${_embed_default_backends} 0 embed
+        "TESSERA_EXPECT_PINNED=1|TESSERA_EXPECT_LOG=TESSERA_DEFAULT_EGL_LIBRARY=C:/tessera-test-nonexistent/libEGL.dll could not be loaded|TESSERA_EXPECT_UNSUPPORTED=1")
+elseif(APPLE)
+    tessera_add_embed_test(defaults_library_pinned embed ${_embed_std_embed}
+        "-DTESSERA_DEFAULT_BACKENDS=cgl|-DTESSERA_DEFAULT_CGL_LIBRARY=/tessera-test-nonexistent/OpenGL"
+        ${_embed_default_backends} 0 embed
+        "TESSERA_EXPECT_PINNED=1|TESSERA_EXPECT_LOG=CGL backend unavailable: cannot load /tessera-test-nonexistent/OpenGL|TESSERA_EXPECT_UNSUPPORTED=1")
+else()
+    tessera_add_embed_test(defaults_library_pinned embed ${_embed_std_embed}
+        "-DTESSERA_DEFAULT_BACKENDS=egl|-DTESSERA_DEFAULT_EGL_LIBRARY=/tessera-test-nonexistent/libEGL.so.1"
+        ${_embed_default_backends} 0 embed
+        "TESSERA_EXPECT_PINNED=1|TESSERA_EXPECT_LOG=TESSERA_DEFAULT_EGL_LIBRARY=/tessera-test-nonexistent/libEGL.so.1 could not be loaded|TESSERA_EXPECT_UNSUPPORTED=1")
+    tessera_add_embed_test(defaults_glx_library_pinned embed ${_embed_std_embed}
+        "-DTESSERA_DEFAULT_BACKENDS=glx|-DTESSERA_DEFAULT_GLX_LIBRARY=/tessera-test-nonexistent/libGL.so.1"
+        ${_embed_default_backends} 0 embed
+        "TESSERA_EXPECT_PINNED=1|TESSERA_EXPECT_LOG=X11 backend unavailable: TESSERA_DEFAULT_GLX_LIBRARY could not be loaded|TESSERA_EXPECT_UNSUPPORTED=1")
+endif()
+
+# Symbol prefix (ROADMAP 13.3): four copies of Tessera in one process, three static in the executable and one inside a plugin
+# DLL/shared object, each with its own prefix (tests/prefix). On a machine with a driver the copies also make, use and destroy
+# contexts against each other.
+tessera_add_embed_test(prefix_four_copies embed ${_embed_std_embed} "" ${_embed_default_backends} 0 prefix)
+set_tests_properties(prefix_four_copies PROPERTIES ENVIRONMENT "TESSERA_SMOKE_CONTEXT=1")
+# The build without CMake (ROADMAP 13.2): cmake/build-recipe.py prints the compiler lines for the manifest, and tests/recipe/run.py runs
+# exactly those (no CMake in between), links the embed test's consumer against the result and runs it. A compiler that is not installed
+# skips the test (exit code 77) instead of failing it.
+if(Python3_Interpreter_FOUND)
+    add_test(NAME recipe_selftest COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/cmake/build-recipe.py --self-test)
+    function(tessera_add_recipe_test name compiler expect_backends)
+        add_test(NAME ${name}
+            COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/recipe/run.py
+                --root ${PROJECT_SOURCE_DIR} --compiler ${compiler}
+                --work ${CMAKE_CURRENT_BINARY_DIR}/${name} --expect-backends ${expect_backends}
+                --expect-features ${_embed_features_default} ${ARGN})
+        set_tests_properties(${name} PROPERTIES TIMEOUT 900 SKIP_RETURN_CODE 77)
+    endfunction()
+    # The strict-warning sets (ROADMAP 13.4): what an embedder who builds Tessera under their own, stricter flags will see. Each is
+    # spelled out (not -Weverything) so that a newer compiler does not break the build with a warning group that did not exist
+    # yet. Left out on purpose: -Wc++98-compat* and -Wpre-c++17-compat (the source is C++17), -Wpadded, -Wweak-vtables,
+    # -Wexit-time-destructors and -Wglobal-constructors (layout and start-up costs, not defects) and, for gcc, -Wuseless-cast (the
+    # casts are needed on other targets: long is 32 bits on Windows and 64 on Linux).
+    function(tessera_flag_args out)
+        set(_args "")
+        foreach(_f ${ARGN})
+            list(APPEND _args "--cxxflag=${_f}")
+        endforeach()
+        set(${out} "${_args}" PARENT_SCOPE)
+    endfunction()
+    tessera_flag_args(_strict_gcc -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion -Wold-style-cast -Wcast-align
+        -Wcast-qual -Wnon-virtual-dtor -Woverloaded-virtual -Wnull-dereference -Wdouble-promotion -Wformat=2 -Wimplicit-fallthrough
+        -Wduplicated-cond -Wduplicated-branches -Wlogical-op -Wundef -Wzero-as-null-pointer-constant -Wextra-semi
+        -Wmissing-declarations -Wredundant-decls -Wswitch-enum -Werror)
+    tessera_flag_args(_strict_clang -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion -Wold-style-cast -Wcast-align
+        -Wcast-qual -Wnon-virtual-dtor -Woverloaded-virtual -Wnull-dereference -Wdouble-promotion -Wformat=2 -Wimplicit-fallthrough
+        -Wundef -Wzero-as-null-pointer-constant -Wextra-semi -Wmissing-prototypes -Wswitch-enum -Wcomma
+        -Wunreachable-code-aggressive -Wthread-safety -Wunused-template -Wcovered-switch-default -Wdeprecated
+        -Wmissing-variable-declarations -Wnewline-eof -Wshadow-all -Wconditional-uninitialized -Wloop-analysis
+        -Wunused-exception-parameter -Wunused-member-function -Wrange-loop-analysis -Werror)
+    tessera_flag_args(_strict_msvc /W4 /WX /analyze /external:anglebrackets /external:W0)
+    if(WIN32)
+        tessera_add_recipe_test(recipe_msvc_strict msvc ${_embed_default_backends} ${_strict_msvc})
+        tessera_add_recipe_test(recipe_msvc_static msvc ${_embed_default_backends})
+        tessera_add_recipe_test(recipe_msvc_unity msvc ${_embed_default_backends} --unity)
+        tessera_add_recipe_test(recipe_msvc_shared msvc ${_embed_default_backends} --kind shared)
+        tessera_add_recipe_test(recipe_msvc_deterministic msvc ${_embed_default_backends} --deterministic)
+        # Without RTTI (/GR-): the backends no longer use dynamic_cast (ROADMAP 13.4)
+        tessera_add_recipe_test(recipe_msvc_no_rtti msvc ${_embed_default_backends} --cxxflag=/GR- --cxxflag=/we4541)
+        # Other targets (ROADMAP 13.4): 32-bit Windows is built and RUN (it works on a 64-bit Windows); ARM64 only built and linked.
+        tessera_add_recipe_test(recipe_msvc_x86 msvc ${_embed_default_backends} --arch x86)
+        tessera_add_recipe_test(recipe_msvc_arm64 msvc ${_embed_default_backends} --arch arm64 --no-run)
+        tessera_add_recipe_test(recipe_msvc_without_egl msvc ${_embed_native_only} --define TESSERA_WITH_EGL=0 --define TESSERA_NO_ENV)
+    elseif(APPLE)
+        tessera_add_recipe_test(recipe_clang_static clang ${_embed_default_backends})
+        tessera_add_recipe_test(recipe_clang_unity clang ${_embed_default_backends} --unity)
+        tessera_add_recipe_test(recipe_clang_shared clang ${_embed_default_backends} --kind shared)
+    else()
+        tessera_add_recipe_test(recipe_gcc_strict gcc ${_embed_default_backends} ${_strict_gcc})
+        tessera_add_recipe_test(recipe_clang_strict clang ${_embed_default_backends} ${_strict_clang})
+        tessera_add_recipe_test(recipe_gcc_static gcc ${_embed_default_backends})
+        tessera_add_recipe_test(recipe_gcc_unity gcc ${_embed_default_backends} --unity)
+        tessera_add_recipe_test(recipe_gcc_shared gcc ${_embed_default_backends} --kind shared)
+        tessera_add_recipe_test(recipe_gcc_deterministic gcc ${_embed_default_backends} --deterministic)
+        tessera_add_recipe_test(recipe_gcc_unity_deterministic gcc ${_embed_default_backends} --unity --deterministic)
+        tessera_add_recipe_test(recipe_gcc_no_rtti gcc ${_embed_default_backends} --cxxflag=-fno-rtti)
+        # Other targets (ROADMAP 13.4): built and linked, never run here. A target whose C++ library is not installed is skipped.
+        tessera_add_recipe_test(recipe_gcc_aarch64 gcc ${_embed_default_backends} --cxx aarch64-linux-gnu-g++ --cc aarch64-linux-gnu-gcc
+            --ar aarch64-linux-gnu-ar --no-run)
+        tessera_add_recipe_test(recipe_gcc_m32 gcc ${_embed_default_backends} --machine-flag=-m32)
+        tessera_add_recipe_test(recipe_gcc_without_egl gcc ${_embed_native_only} --define TESSERA_WITH_EGL=0 --define TESSERA_NO_ENV)
+        tessera_add_recipe_test(recipe_clang_static clang ${_embed_default_backends})
+        tessera_add_recipe_test(recipe_clang_unity clang ${_embed_default_backends} --unity)
+        tessera_add_recipe_test(recipe_clang_deterministic clang ${_embed_default_backends} --deterministic)
+        tessera_add_recipe_test(recipe_clang_no_rtti clang ${_embed_default_backends} --cxxflag=-fno-rtti)
+    endif()
+endif()
+
+# Linking modes (ROADMAP 13.3): the third one, a static copy inside a shared library that re-exports the C API (the other two are
+# tests/embed: static into a program, and prefix_four_copies: static into a plugin library with hidden symbols).
+if(Python3_Interpreter_FOUND)
+    tessera_add_embed_test(linking_reexport embed ${_embed_std_embed} "" ${_embed_default_backends} 0 reexport)
+endif()
+if(Python3_Interpreter_FOUND)
+    # ... and the root CMakeLists.txt with a prefix: a shared library whose file name and exports carry it.
+    add_test(NAME prefix_shared_exports
+        COMMAND ${CMAKE_COMMAND}
+            -DTESSERA_ROOT=${PROJECT_SOURCE_DIR}
+            -DBIN=${CMAKE_CURRENT_BINARY_DIR}/prefix_shared_exports
+            -DPYTHON=${Python3_EXECUTABLE}
+            -DGENERATOR=${CMAKE_GENERATOR}
+            -DCONFIG=$<CONFIG>
+            -DCC=${CMAKE_C_COMPILER}
+            -DCXX=${CMAKE_CXX_COMPILER}
+            -DPLATFORM=${CMAKE_GENERATOR_PLATFORM}
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/prefix/shared.cmake)
+    set_tests_properties(prefix_shared_exports PROPERTIES TIMEOUT 600)
+endif()
+
+# The conformance suite (ROADMAP 13.5): what every backend must do, through the public C API only. One C file that a port compiles
+# against its own library (docs/porting.md); here it runs against the backends this build contains, on this machine's drivers.
+add_executable(tessera_conformance ${PROJECT_SOURCE_DIR}/porting/conformance/tessera_conformance.c)
+target_link_libraries(tessera_conformance PRIVATE Tessera::tessera)
+tessera_apply_options(tessera_conformance)
+add_test(NAME conformance COMMAND tessera_conformance --json ${CMAKE_CURRENT_BINARY_DIR}/conformance.json)
+set_tests_properties(conformance PROPERTIES LABELS gpu TIMEOUT 600 SKIP_RETURN_CODE 77)
 
 # The public header must stay valid C99 (compiled as C, not C++).
 add_executable(test_header_c header_c.c)

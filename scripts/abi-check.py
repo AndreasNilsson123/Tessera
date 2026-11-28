@@ -14,6 +14,7 @@ Reads include/tessera/tessera.h and compares its ABI with a stored baseline (doc
 Usage:
   abi-check.py                      compare the header with the baseline            (exit 1 on a break)
   abi-check.py --lib <file>         also check the exports of a built library
+  abi-check.py --lib <file> --prefix <p>   the same for a library built with TESSERA_SYMBOL_PREFIX=<p>
   abi-check.py --update             write the baseline from the header (a deliberate act: part of a release/ABI bump)
   abi-check.py --dump               print what was extracted (debugging)
   abi-check.py --self-test          check the extractor and the comparison on small inputs
@@ -31,6 +32,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HEADER = os.path.join(ROOT, "include", "tessera", "tessera.h")
 BASELINE = os.path.join(ROOT, "docs", "abi", "baseline.json")
+PREFIX_HEADER = os.path.join(ROOT, "include", "tessera", "tessera_prefix.h")
 
 # size == alignment for every scalar the header uses
 SCALARS = {
@@ -216,11 +218,11 @@ def pe_exports(path):
     for i in range(count):
         n = off(struct.unpack_from("<I", d, off(names_rva) + 4 * i)[0])
         names.add(d[n:d.index(b"\0", n)].decode("ascii"))
-    return {n for n in names if n.startswith("tessera")}
+    return names
 
 
 def library_exports(lib):
-    """Exported tessera* symbols of a shared library (PE, ELF or Mach-O), using the platform's own tools."""
+    """Every exported symbol of a shared library (PE, ELF or Mach-O), using the platform's own tools."""
     names = set()
     if lib.lower().endswith(".dll"):
         return pe_exports(lib)
@@ -230,15 +232,46 @@ def library_exports(lib):
         parts = line.split()
         if len(parts) >= 3 and parts[-2] in ("T", "t", "W", "D", "B", "R", "S", "V"):
             sym = parts[-1].lstrip("_") if sys.platform == "darwin" else parts[-1]
-            if sym.startswith("tessera"):
-                names.add(sym)
+            names.add(sym)
     return names
 
 
-def check_library(lib, cur):
-    exported, declared = library_exports(lib), set(cur["functions"])
-    problems = ["exported but not declared in the header: %s" % n for n in sorted(exported - declared)]
-    problems += ["declared but not exported: %s" % n for n in sorted(declared - exported)]
+def check_library(lib, cur, prefix=""):
+    """The library's exported API: <prefix>tessera* must be exactly the header's functions; with a prefix, no plain tessera*
+    symbol may be exported at all (a rename that missed a function would leave one behind)."""
+    everything = library_exports(lib)
+    exported = {n[len(prefix):] for n in everything if n.startswith(prefix + "tessera")}
+    declared = set(cur["functions"])
+    problems = ["exported but not declared in the header: %s%s" % (prefix, n) for n in sorted(exported - declared)]
+    problems += ["declared but not exported: %s%s" % (prefix, n) for n in sorted(declared - exported)]
+    if prefix:
+        problems += ["exported without the prefix: %s" % n for n in sorted(n for n in everything if n.startswith("tessera"))]
+    return problems
+
+
+def prefix_header_functions(path=PREFIX_HEADER):
+    """The names tessera_prefix.h renames: lines of the form `#define <name> TESSERA_PFX_JOIN_(TESSERA_SYMBOL_PREFIX, <name>)`."""
+    with open(path, encoding="utf-8") as f:
+        text = strip_comments(f.read())
+    # A long #define is wrapped with a trailing backslash (clang-format does that): join the pieces first.
+    text = text.replace(chr(92) + "\r\n", " ").replace(chr(92) + "\n", " ")
+    names = set()
+    for line in text.splitlines():
+        words = line.replace("(", " ").replace(")", " ").replace(",", " ").split()
+        if (len(words) == 5 and words[0] == "#define" and words[1].startswith("tessera")
+                and words[2] == "TESSERA_PFX_JOIN_" and words[3] == "TESSERA_SYMBOL_PREFIX" and words[4] == words[1]):
+            names.add(words[1])
+    return names
+
+
+def check_prefix_header(cur, path=PREFIX_HEADER):
+    """tessera_prefix.h must rename exactly the functions tessera.h declares."""
+    if not os.path.exists(path):
+        return ["%s is missing" % path]
+    renamed, declared = prefix_header_functions(path), set(cur["functions"])
+    problems = ["tessera_prefix.h does not rename %s (a copy built with a prefix would export it under the plain name)" % n
+                for n in sorted(declared - renamed)]
+    problems += ["tessera_prefix.h renames %s, which tessera.h does not declare" % n for n in sorted(renamed - declared)]
     return problems
 
 
@@ -286,18 +319,48 @@ def self_test():
     assert broken(lambda c: c["macros"].pop("TESSERA_X"))
     cont = extract_text("#define TESSERA_L 1 | \\\n    2\n")
     assert cont["macros"] == {"TESSERA_L": "1 | 2"}, cont["macros"]
+
+    # tessera_prefix.h must rename exactly the declared functions
+    cur2 = {"functions": {"tesseraA": {}, "tesseraB": {}}}
+    good = ["#define tesseraA TESSERA_PFX_JOIN_(TESSERA_SYMBOL_PREFIX, tesseraA)",
+            "#define tesseraB TESSERA_PFX_JOIN_(TESSERA_SYMBOL_PREFIX, tesseraB)"]
+    with tempfile.NamedTemporaryFile("w", suffix=".h", delete=False) as t:
+        t.write("\n".join(good) + "\n")
+    try:
+        assert not check_prefix_header(cur2, t.name)
+    finally:
+        os.unlink(t.name)
+    for bad in (good[:1],                                                         # a function is not renamed
+                good + ["#define tesseraC TESSERA_PFX_JOIN_(TESSERA_SYMBOL_PREFIX, tesseraC)"],  # one is invented
+                good[:1] + ["#define tesseraB TESSERA_PFX_JOIN_(TESSERA_SYMBOL_PREFIX, tesseraA)"]):  # wrong target
+        with tempfile.NamedTemporaryFile("w", suffix=".h", delete=False) as t:
+            t.write("\n".join(bad) + "\n")
+        try:
+            assert check_prefix_header(cur2, t.name), bad
+        finally:
+            os.unlink(t.name)
+    # a long #define wrapped over two lines with a trailing backslash counts as one
+    wrapped = ["#define tesseraA " + chr(92), "    TESSERA_PFX_JOIN_(TESSERA_SYMBOL_PREFIX, tesseraA)", good[1]]
+    with tempfile.NamedTemporaryFile("w", suffix=".h", delete=False) as t:
+        t.write("\n".join(wrapped) + "\n")
+    try:
+        assert not check_prefix_header(cur2, t.name)
+    finally:
+        os.unlink(t.name)
     print("abi-check self-test: ok")
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--lib", help="a built shared library whose exports are compared with the header")
+    ap.add_argument("--prefix", default="", help="with --lib: the TESSERA_SYMBOL_PREFIX the library was built with")
     ap.add_argument("--update", action="store_true", help="rewrite the baseline from the header")
     ap.add_argument("--dump", action="store_true")
     ap.add_argument("--self-test", action="store_true")
     ap.add_argument("--header", default=HEADER)
     ap.add_argument("--baseline", default=BASELINE)
     args = ap.parse_args()
+    args.header_is_custom = os.path.abspath(args.header) != os.path.abspath(HEADER)
 
     if args.self_test:
         self_test()
@@ -318,7 +381,9 @@ def main():
     with open(args.baseline, encoding="utf-8") as f:
         base = json.load(f)
     breaks, adds = compare(base, cur)
-    problems = check_library(args.lib, cur) if args.lib else []
+    problems = check_library(args.lib, cur, args.prefix) if args.lib else []
+    if not args.header_is_custom:
+        problems += check_prefix_header(cur)
     for a in adds:
         print("  addition (record it with --update at the next ABI bump): " + a)
     for b in breaks + problems:

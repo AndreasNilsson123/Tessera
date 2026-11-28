@@ -202,6 +202,7 @@ class WglShared {
 
 class WglContext final : public ContextObject {
   public:
+    TESSERA_CONTEXT_CLASS_TAG
     explicit WglContext(std::shared_ptr<WglShared> shared) : shared_(std::move(shared)) {}
     ~WglContext() override {
         destroy();
@@ -791,7 +792,7 @@ class WglBackend final : public Backend {
 
         std::shared_ptr<WglContext> parent;
         if (shareWith) {
-            parent = std::dynamic_pointer_cast<WglContext>(shareWith);
+            parent = contextCast<WglContext>(shareWith);
             if (!parent)
                 return fail(TESSERA_ERROR_UNSUPPORTED,
                             "cannot share objects with a context from another backend");
@@ -881,7 +882,7 @@ class WglBackend final : public Backend {
 
         std::shared_ptr<WglContext> parent;
         if (shareWith) {
-            parent = std::dynamic_pointer_cast<WglContext>(shareWith);
+            parent = contextCast<WglContext>(shareWith);
             if (!parent)
                 return fail(TESSERA_ERROR_UNSUPPORTED,
                             "cannot share objects with a context from another backend");

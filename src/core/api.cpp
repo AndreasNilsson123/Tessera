@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "boundary.hpp"
+#include "build_config.hpp"
 #include "config.hpp"
 #include "runtime.hpp"
 #include "trace.hpp"
@@ -312,6 +313,9 @@ TESSERA_API TesseraResult TESSERA_CALL tesseraCreateContextForWindow(const Tesse
         if (!outContext)
             return fail(TESSERA_ERROR_INVALID_ARGUMENT, "outContext is NULL");
         *outContext = TESSERA_NULL_HANDLE;
+        if (!(compiledFeatures() & TESSERA_FEATURE_WINDOW_ATTACH))
+            return fail(TESSERA_ERROR_UNSUPPORTED,
+                        "this build of Tessera cannot attach to a window (TESSERA_WITH_WINDOW_ATTACH=0)");
         if (!config)
             return fail(TESSERA_ERROR_INVALID_ARGUMENT, "config is NULL");
         // The surface of an attached context is the window: accept DEFAULT or WINDOW, validate the rest as
@@ -345,6 +349,9 @@ TESSERA_API TesseraResult TESSERA_CALL tesseraCreateContextForNativeWindow(const
         if (!outContext)
             return fail(TESSERA_ERROR_INVALID_ARGUMENT, "outContext is NULL");
         *outContext = TESSERA_NULL_HANDLE;
+        if (!(compiledFeatures() & TESSERA_FEATURE_WINDOW_ATTACH))
+            return fail(TESSERA_ERROR_UNSUPPORTED,
+                        "this build of Tessera cannot attach to a window (TESSERA_WITH_WINDOW_ATTACH=0)");
         if (!config)
             return fail(TESSERA_ERROR_INVALID_ARGUMENT, "config is NULL");
         if (!window)
@@ -382,7 +389,12 @@ TESSERA_API TesseraResult TESSERA_CALL tesseraCreateContextForNativeWindow(const
 
 TESSERA_API TesseraResult TESSERA_CALL tesseraResizeWindow(TesseraContext context, int32_t width,
                                                            int32_t height) {
-    return guarded([&] { return Runtime::instance().resizeWindow(context, width, height); });
+    return guarded([&]() -> TesseraResult {
+        if (!(compiledFeatures() & TESSERA_FEATURE_WINDOW_ATTACH))
+            return fail(TESSERA_ERROR_UNSUPPORTED,
+                        "this build of Tessera cannot attach to a window (TESSERA_WITH_WINDOW_ATTACH=0)");
+        return Runtime::instance().resizeWindow(context, width, height);
+    });
 }
 
 TESSERA_API TesseraResult TESSERA_CALL tesseraProbe(const TesseraContextConfig* config,
@@ -445,6 +457,9 @@ TESSERA_API TesseraResult TESSERA_CALL tesseraChooseWindowFormat(const TesseraCo
                                                                  uint32_t windowKind,
                                                                  TesseraWindowFormat* outFormat) {
     return guarded([&]() -> TesseraResult {
+        if (!(compiledFeatures() & TESSERA_FEATURE_WINDOW_ATTACH))
+            return fail(TESSERA_ERROR_UNSUPPORTED,
+                        "this build of Tessera cannot attach to a window (TESSERA_WITH_WINDOW_ATTACH=0)");
         if (!outFormat)
             return fail(TESSERA_ERROR_INVALID_ARGUMENT, "outFormat is NULL");
         const uint32_t callerSize = outFormat->structSize;
@@ -468,6 +483,10 @@ TESSERA_API TesseraResult TESSERA_CALL tesseraGetAttempts(TesseraAttempt* out, i
     return guarded([&]() -> TesseraResult {
         if (!outCount)
             return fail(TESSERA_ERROR_INVALID_ARGUMENT, "outCount is NULL");
+        *outCount = 0;
+        if (!(compiledFeatures() & TESSERA_FEATURE_TRACE))
+            return fail(TESSERA_ERROR_UNSUPPORTED,
+                        "this build of Tessera has no attempt trace (TESSERA_WITH_TRACE=0)");
         const int total = traceCount();
         *outCount = total;
         if (capacity < 0)

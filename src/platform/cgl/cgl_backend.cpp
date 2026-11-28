@@ -45,6 +45,7 @@ struct PixelFormatInfo {
 
 class CglContext final : public ContextObject {
   public:
+    TESSERA_CONTEXT_CLASS_TAG
     explicit CglContext(const CglApi& api) : api_(api) {}
     ~CglContext() override {
         destroy();
@@ -505,7 +506,7 @@ class CglBackend final : public Backend {
 
         std::shared_ptr<CglContext> parent;
         if (shareWith) {
-            parent = std::dynamic_pointer_cast<CglContext>(shareWith);
+            parent = contextCast<CglContext>(shareWith);
             if (!parent)
                 return fail(TESSERA_ERROR_UNSUPPORTED,
                             "cannot share objects with a context from another backend");

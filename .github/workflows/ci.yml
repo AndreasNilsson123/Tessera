@@ -284,6 +284,73 @@ jobs:
           sudo apt-get install -y doxygen
           doxygen docs/Doxyfile
 
+  # Other targets (ROADMAP 13.4), built with the compiler lines of cmake/build-recipe.py. "builds" means compiled and linked, never run
+  # (except x86 on Windows, which runs under the 64-bit OS). A target that cannot be built here fails the job: a skip would let the
+  # table in docs/sdk.md claim a row nobody built.
+  cross-linux:
+    name: other Linux targets (aarch64 cross, 32-bit) and the strict warning sets
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the cross compiler, 32-bit C++ libraries and clang
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y g++-aarch64-linux-gnu g++-multilib clang
+      - name: Configure (registers the tests)
+        run: cmake --preset ci
+      - name: Build for aarch64 and 32-bit x86, and under the strict sets
+        shell: bash
+        run: |
+          ctest --test-dir build/ci -R "recipe_gcc_aarch64|recipe_gcc_m32|recipe_gcc_strict|recipe_clang_strict|recipe_gcc_no_rtti|recipe_clang_no_rtti" \
+            --output-on-failure | tee ctest.log
+          if grep -q "Skipped" ctest.log; then echo "a target was skipped: its tools are missing on this runner" >&2; exit 1; fi
+
+  cross-windows:
+    name: other Windows targets (x86 runs, ARM64 builds) and /analyze
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Configure (registers the tests)
+        run: cmake --preset ci
+      - name: x86 (built and run), x64 under /W4 /analyze
+        run: ctest --test-dir build/ci -C Debug -R "recipe_msvc_x86|recipe_msvc_strict|recipe_msvc_no_rtti" --output-on-failure
+      - name: ARM64 (built and linked; informational, the image may lack the ARM64 build tools)
+        continue-on-error: true
+        run: ctest --test-dir build/ci -C Debug -R "recipe_msvc_arm64" --output-on-failure -V
+
+  # What each switch buys (ROADMAP 13.4): the size of the static library and a clean build on one core, per configuration, as a table in
+  # the job summary and a JSON artifact. The numbers belong to the runner.
+  cost-report:
+    name: cost of each switch (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Measure
+        shell: bash
+        run: |
+          python scripts/cost-report.py --markdown | tee cost.md
+          cat cost.md >> "$GITHUB_STEP_SUMMARY"
+          python scripts/cost-report.py --json > cost.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cost-report-${{ matrix.os }}
+          path: |
+            cost.md
+            cost.json
+
   # The source SDK (ROADMAP 13.6): build the archive from this checkout, then build THAT, unpacked into an empty directory, three
   # ways (scripts/sdk-smoke.py). Only the stand-in parent project and the ABI checker come from the checkout; Tessera's own source
   # does not. Each OS also publishes its tessera-sdk.json so the next job can check the archive's contents are the same everywhere.

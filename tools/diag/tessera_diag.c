@@ -1252,7 +1252,22 @@ int main(int argc, char** argv) {
                                        "WAYLAND_DISPLAY"};
     TesseraBuildInfo build = tesseraDefaultBuildInfo();
     char compiledBackends[96] = "";
+    char compiledFeatures[96] = "";
     if (tesseraGetBuildInfo(&build) == TESSERA_SUCCESS) {
+        static const struct {
+            uint32_t bit;
+            const char* name;
+        } kFeatures[] = {{TESSERA_FEATURE_POOL, "pool"},
+                         {TESSERA_FEATURE_WINDOW_ATTACH, "window-attach"},
+                         {TESSERA_FEATURE_DXGI, "dxgi"},
+                         {TESSERA_FEATURE_TRACE, "trace"},
+                         {TESSERA_FEATURE_QUIRKS, "quirks"}};
+        for (size_t i = 0; i < sizeof kFeatures / sizeof *kFeatures; ++i)
+            if (build.features & kFeatures[i].bit) {
+                const size_t used = strlen(compiledFeatures);
+                snprintf(compiledFeatures + used, sizeof compiledFeatures - used, "%s%s", used ? "," : "",
+                         kFeatures[i].name);
+            }
         static const struct {
             uint32_t bit;
             const char* name;
@@ -1272,14 +1287,16 @@ int main(int argc, char** argv) {
         printf("{\n  "
                "\"tessera\":\"%d.%d.%d\",\"abi\":%d,\"headerAbi\":%d,\"platform\":\"%s\",\"pointerBits\":%d,"
                "\n  "
-               "\"build\":{\"compiledBackends\":\"%s\",\"noEnv\":%s,\"static\":%s,\"cxx\":%d,\"compiler\":\"%"
-               "s\","
+               "\"build\":{\"compiledBackends\":\"%s\",\"features\":\"%s\",\"noEnv\":%s,\"static\":%s,"
+               "\"symbolPrefix\":%s,\"pinnedDefaults\":%s,\"cxx\":%d,\"compiler\":\"%s\","
                "\"target\":\"%s\"},"
                "\n  \"environment\":{",
                major, minor, patch, tesseraGetAbiVersion(), TESSERA_ABI_VERSION, platformName(),
-               (int)(sizeof(void*) * 8), compiledBackends,
+               (int)(sizeof(void*) * 8), compiledBackends, compiledFeatures,
                (build.flags & TESSERA_BUILD_FLAG_NO_ENV) ? "true" : "false",
-               (build.flags & TESSERA_BUILD_FLAG_STATIC) ? "true" : "false", (int)build.cxxStandard,
+               (build.flags & TESSERA_BUILD_FLAG_STATIC) ? "true" : "false",
+               (build.flags & TESSERA_BUILD_FLAG_SYMBOL_PREFIX) ? "true" : "false",
+               (build.flags & TESSERA_BUILD_FLAG_PINNED_DEFAULTS) ? "true" : "false", (int)build.cxxStandard,
                build.compiler, build.target);
         int first = 1;
         for (size_t i = 0; i < sizeof kEnv / sizeof *kEnv; ++i) {
@@ -1298,9 +1315,11 @@ int main(int argc, char** argv) {
     } else {
         printf("Tessera %d.%d.%d (ABI %d, header ABI %d) on %s, %d-bit\n", major, minor, patch,
                tesseraGetAbiVersion(), TESSERA_ABI_VERSION, platformName(), (int)(sizeof(void*) * 8));
-        printf("Built with: backends [%s], %s, %s, C++%d%s\n", compiledBackends, build.compiler, build.target,
-               (int)(build.cxxStandard / 100 % 100),
-               (build.flags & TESSERA_BUILD_FLAG_NO_ENV) ? ", TESSERA_NO_ENV" : "");
+        printf("Built with: backends [%s], features [%s], %s, %s, C++%d%s%s%s\n", compiledBackends,
+               compiledFeatures, build.compiler, build.target, (int)(build.cxxStandard / 100 % 100),
+               (build.flags & TESSERA_BUILD_FLAG_NO_ENV) ? ", TESSERA_NO_ENV" : "",
+               (build.flags & TESSERA_BUILD_FLAG_SYMBOL_PREFIX) ? ", symbol prefix" : "",
+               (build.flags & TESSERA_BUILD_FLAG_PINNED_DEFAULTS) ? ", compiled-in defaults" : "");
         for (size_t i = 0; i < sizeof kEnv / sizeof *kEnv; ++i) {
             const char* v = i == 0 ? (savedBackend[0] ? savedBackend : NULL) : getenv(kEnv[i]);
             if (v)

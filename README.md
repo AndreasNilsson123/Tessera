@@ -53,6 +53,12 @@ cmake --preset java && cmake --build --preset java --config Debug && ctest --pre
 
 Presets for sanitizers (`asan-ubsan`, `tsan`) and libFuzzer (`fuzz`) exist; see `docs/ci.md`.
 
+## Build it into your own product
+
+Tessera can be compiled from source into your project, for the platforms you support: `docs/sdk.md` (CMake in three ways, compiler lines
+without CMake, backend and feature switches, a symbol prefix for two copies in one process, the source archive), and `docs/porting.md` for a
+platform or a backend Tessera does not have (a template backend and a conformance suite are in `porting/`).
+
 ## Documentation
 
 | | |
@@ -63,6 +69,7 @@ Presets for sanitizers (`asan-ubsan`, `tsan`) and libFuzzer (`fuzz`) exist; see 
 | `docs/abi-policy.md`, `docs/adr/` | stability policy and design decisions |
 | `docs/security-review.md`, `docs/compat.md` | what was reviewed and what has actually been run where |
 | `docs/ci.md`, `docs/releasing.md` | CI, fuzzing, soak tests, releasing |
+| `docs/sdk.md`, `docs/porting.md` | building the source into your product; adding a platform or backend |
 | `ROADMAP.md` | status, open work, decisions needed before 1.0 |
 
 ## License

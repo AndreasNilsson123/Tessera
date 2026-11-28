@@ -6,6 +6,7 @@
 
 #include <tessera/tessera.h>
 
+#include "core/build_config.hpp"
 #include "core/env.hpp"
 #include "core/log.hpp"
 
@@ -20,17 +21,27 @@ template <class Fn> bool load(const DynamicLibrary& lib, const char* name, Fn& o
 const EglApi* loadApi() noexcept {
     try {
         auto* api = new EglApi(); // leaked on purpose, see header
-        if (std::string path; readEnv("TESSERA_EGL_LIBRARY", path) && !path.empty()) {
-            // A file the user named (an optional bundled ANGLE or Mesa): by full path, its own folder
-            // searched for its dependencies (ADR 0015). On Windows a bare name or relative path is refused
-            // rather than searched for.
+        // A file named by the user (TESSERA_EGL_LIBRARY) or by whoever built Tessera
+        // (TESSERA_DEFAULT_EGL_LIBRARY, used when the variable is not set or ignored): an optional bundled
+        // ANGLE or Mesa, loaded by full path with its own folder searched for its dependencies (ADR 0015). On
+        // Windows a bare name or relative path is refused rather than searched for. A named library that does
+        // not load is NOT replaced by the system's.
+        std::string path;
+        const char* source = "TESSERA_EGL_LIBRARY";
+        bool named = readEnv("TESSERA_EGL_LIBRARY", path) && !path.empty();
+        if (!named && isSet(TESSERA_DEFAULT_EGL_LIBRARY)) {
+            path = TESSERA_DEFAULT_EGL_LIBRARY;
+            source = "TESSERA_DEFAULT_EGL_LIBRARY";
+            named = true;
+        }
+        if (named) {
             api->lib = DynamicLibrary::openPath(path.c_str());
             if (!api->lib)
                 logf(TESSERA_LOG_WARN,
-                     "TESSERA_EGL_LIBRARY=%s could not be loaded (system error %lu; Windows needs an "
+                     "%s=%s could not be loaded (system error %lu; Windows needs an "
                      "absolute path "
                      "and the file's own dependencies beside it)",
-                     path.c_str(), DynamicLibrary::lastOpenError());
+                     source, path.c_str(), DynamicLibrary::lastOpenError());
         } else {
 #if defined(_WIN32)
             api->lib = DynamicLibrary::open(

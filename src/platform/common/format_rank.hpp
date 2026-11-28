@@ -110,24 +110,25 @@ using Key = std::array<int64_t, 13>;
 /* Smaller is better; compared lexicographically. */
 inline Key keyOf(const FormatWish& w, const FormatCandidate& c, const std::vector<uint32_t>& preciousFirst) {
     Key k{};
-    std::size_t n = 0;
     // 0..5: how much of each part is missing, the part given up LAST first. Parts that cannot be given up are
-    // never missing in a candidate that survived the filter, so they only pad.
-    for (uint32_t cat : preciousFirst)
+    // never missing in a candidate that survived the filter, so they only pad. There are six parts: never
+    // write past the six slots whatever the caller passed.
+    std::size_t n = 0;
+    for (uint32_t cat : preciousFirst) {
+        if (n >= 6)
+            break;
         k[n++] = shortfall(cat, w, c);
-    n = 6;
-    k[n++] = caveatClass(c.caveats);
-    k[n++] = positive(c.red - w.red) + positive(c.green - w.green) + positive(c.blue - w.blue) +
-             positive(c.depth - w.depth) + positive(c.stencil - w.stencil);
-    k[n++] = positive(c.samples - w.samples);
-    k[n++] =
-        c.doubleBuffer
-            ? 0
-            : 1; // a window is double-buffered unless the driver has nothing else (and when asked, always)
-    k[n++] = w.alpha == 0 ? (c.alpha > 0 ? 0 : 1)
-                          : positive(c.alpha - w.alpha); // unasked alpha: take it if offered
-    k[n++] = c.nativeVisual ? 0 : 1;
-    k[n++] = c.id;
+    }
+    k[6] = caveatClass(c.caveats);
+    k[7] = positive(c.red - w.red) + positive(c.green - w.green) + positive(c.blue - w.blue) +
+           positive(c.depth - w.depth) + positive(c.stencil - w.stencil);
+    k[8] = positive(c.samples - w.samples);
+    // a window is double-buffered unless the driver has nothing else (and when asked, always)
+    k[9] = c.doubleBuffer ? 0 : 1;
+    // unasked alpha: take it if offered
+    k[10] = w.alpha == 0 ? (c.alpha > 0 ? 0 : 1) : positive(c.alpha - w.alpha);
+    k[11] = c.nativeVisual ? 0 : 1;
+    k[12] = c.id;
     return k;
 }
 } // namespace rank_detail

@@ -518,6 +518,7 @@ class EglShared {
 
 class EglContext final : public ContextObject {
   public:
+    TESSERA_CONTEXT_CLASS_TAG
     explicit EglContext(std::shared_ptr<EglShared> shared) : shared_(std::move(shared)) {}
     ~EglContext() override {
         destroy();
@@ -1115,7 +1116,7 @@ class EglBackend final : public Backend {
      * use, where that display is already open (otherwise the adapter ids, compared by the core, are all there
      * is to go on). */
     int32_t shareProblem(const TesseraContextConfig& c, const ContextObject& parent) const noexcept override {
-        const auto* p = dynamic_cast<const EglContext*>(&parent);
+        const auto* p = contextCast<EglContext>(parent);
         if (!p)
             return TESSERA_SHARE_DIFFERENT_BACKEND;
         std::string selector;
@@ -1381,7 +1382,7 @@ class EglBackend final : public Backend {
 
         std::shared_ptr<EglContext> parent;
         if (shareWith) {
-            parent = std::dynamic_pointer_cast<EglContext>(shareWith);
+            parent = contextCast<EglContext>(shareWith);
             if (!parent)
                 return fail(TESSERA_ERROR_UNSUPPORTED,
                             "cannot share objects with a context from another backend");
