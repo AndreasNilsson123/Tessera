@@ -8,20 +8,39 @@ namespace tessera {
 
 bool readEnv(const char* name, std::string& out) {
     out.clear();
-#if defined(_WIN32)
+#if defined(TESSERA_NO_ENV)
+    (void)name;
+    return false;
+#elif defined(_WIN32)
     char* value = nullptr;
     std::size_t length = 0;
     if (_dupenv_s(&value, &length, name) != 0 || value == nullptr)
         return false;
     out.assign(value);
     std::free(value);
+    return !out.empty();
 #else
     const char* value = std::getenv(name);
     if (!value)
         return false;
     out.assign(value);
-#endif
     return !out.empty();
+#endif
+}
+
+bool envIsSet(const char* name) {
+#if defined(TESSERA_NO_ENV)
+    (void)name;
+    return false;
+#elif defined(_WIN32)
+    char* value = nullptr;
+    std::size_t length = 0;
+    const bool set = _dupenv_s(&value, &length, name) == 0 && value != nullptr;
+    std::free(value);
+    return set;
+#else
+    return std::getenv(name) != nullptr;
+#endif
 }
 
 } // namespace tessera

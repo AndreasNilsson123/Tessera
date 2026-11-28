@@ -3,18 +3,22 @@
 #include <algorithm>
 #include <string>
 
+#include "core/build_config.hpp"
 #include "core/env.hpp"
 #include "core/log.hpp"
 #include "core/runtime.hpp"
 
-#if defined(_WIN32)
-#include "egl/egl_backend.hpp"
-#include "win32/wgl_backend.hpp"
-#elif defined(__linux__)
-#include "egl/egl_backend.hpp"
-#include "x11/glx_backend.hpp"
-#elif defined(__APPLE__)
+#if TESSERA_WITH_CGL
 #include "cgl/cgl_backend.hpp"
+#endif
+#if TESSERA_WITH_EGL
+#include "egl/egl_backend.hpp"
+#endif
+#if TESSERA_WITH_GLX
+#include "x11/glx_backend.hpp"
+#endif
+#if TESSERA_WITH_WGL
+#include "win32/wgl_backend.hpp"
 #endif
 
 namespace tessera {
@@ -60,20 +64,29 @@ void applyBackendSelection(std::vector<std::shared_ptr<Backend>>& backends,
 
 } // namespace
 
-// Platform backends are added here as they land (WGL: Phase 2, GLX: 3, EGL: 4, CGL: 5).
+// Which backends exist is decided when Tessera is compiled (core/build_config.hpp); this registers exactly
+// those.
 void registerBuiltinBackends(std::vector<std::shared_ptr<Backend>>& out, std::shared_ptr<Backend>* software) {
     std::vector<std::shared_ptr<Backend>> byNameOnly;
-#if defined(_WIN32)
+#if TESSERA_WITH_WGL
     out.push_back(win32::makeWglBackend());
+#endif
+#if TESSERA_WITH_GLX
+    out.push_back(x11::makeGlxBackend());
+#endif
+#if TESSERA_WITH_EGL
+#if defined(_WIN32)
     // EGL on Windows exists only through a libEGL the user names (TESSERA_EGL_LIBRARY, i.e. ANGLE): never in
     // the default order.
     byNameOnly.push_back(egl::makeEglBackend());
-    byNameOnly.push_back(egl::makeSoftwareBackend());
-#elif defined(__linux__)
-    out.push_back(x11::makeGlxBackend());
+#else
     out.push_back(egl::makeEglBackend());
+#endif
+#endif
+#if TESSERA_WITH_SOFTWARE
     byNameOnly.push_back(egl::makeSoftwareBackend());
-#elif defined(__APPLE__)
+#endif
+#if TESSERA_WITH_CGL
     out.push_back(cgl::makeCglBackend());
 #endif
     if (software) { // the CPU backend is also the last resort of

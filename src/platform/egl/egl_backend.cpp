@@ -23,17 +23,8 @@
 #include "egl_api.hpp"
 #include "platform/common/arb_context.hpp"
 #include "platform/common/context_priority.hpp"
-#if defined(_WIN32)
-namespace tessera::crossapi { // no GLX on Windows: nothing of the other API to guard
-struct EglGuard {
-    EglGuard() noexcept {}
-};
-inline void releaseOtherGlxCurrent() noexcept {}
-} // namespace tessera::crossapi
-#else
-#include "platform/common/cross_api.hpp"
-#endif
 #include "platform/common/create_errors.hpp"
+#include "platform/common/cross_api.hpp"
 #include "platform/common/device_select.hpp"
 #include "platform/common/format_rank.hpp"
 #include "platform/common/gl_debug.hpp"

@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "core/boundary.hpp"
+#include "core/env.hpp"
 #include "core/log.hpp"
 #include "core/trace.hpp"
 #include "glx_api.hpp"
@@ -101,7 +102,7 @@ class GlxShared {
         static std::once_flag once;
         std::call_once(once, [this] {
             const int before = xlibThreadsInitialized(api->x11);
-            if (std::getenv("TESSERA_NO_XINITTHREADS")) {
+            if (envIsSet("TESSERA_NO_XINITTHREADS")) {
                 logf(TESSERA_LOG_INFO,
                      "XInitThreads: not called (TESSERA_NO_XINITTHREADS is set); Xlib threading was %s",
                      before > 0    ? "already initialised by the host"

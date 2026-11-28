@@ -107,6 +107,8 @@ def verify_contents(root):
             raise Failure(f"{path} is a binary file: the source SDK must contain text only")
         if path.startswith(("tests/", "tools/", "bindings/", "scripts/", "build/")):
             raise Failure(f"{path}: the minimal SDK must not contain this")
+    if info.get("dangling_doc_links"):
+        raise Failure(f"the archive's own pages link to files it does not contain: {info['dangling_doc_links']}")
     say(f"archive verified: Tessera {info['version']}, ABI {info['abi_version']}, {len(listed)} files, "
         f"commit {info['source_commit'][:12]}")
     return info
@@ -160,16 +162,34 @@ def main(argv):
 
         env = dict(os.environ, TESSERA_SMOKE_CONTEXT="1")
         gen = ["-DGENERATOR=" + args.generator] if args.generator else []
+        # What each configuration must contain (tesseraGetBuildInfo): the platform's backends by default.
+        if sys.platform == "win32":
+            default_mask, native_mask, native_off = 1 | 4 | 16, 1, ["-DTESSERA_WITH_WGL=OFF"]  # WGL, EGL, SOFTWARE
+        elif sys.platform == "darwin":
+            default_mask, native_mask, native_off = 8, 8, ["-DTESSERA_WITH_CGL=OFF"]  # CGL
+        else:
+            default_mask, native_mask, native_off = 2 | 4 | 16, 2, ["-DTESSERA_WITH_GLX=OFF"]  # GLX, EGL, SOFTWARE
+        no_egl = [] if sys.platform == "darwin" else ["-DTESSERA_WITH_EGL=OFF"]
+        legs = [
+            # (name, mode, the parent's C++ level, extra configure arguments, expected backends, expected TESSERA_NO_ENV)
+            ("embed", "embed", 17, [], default_mask, 0),
+            ("subdirectory", "subdirectory", 20, [], default_mask, 0),
+            ("embed-without-egl", "embed", 17, no_egl, native_mask, 0) if no_egl else None,
+            ("subdirectory-no-backends-no-env", "subdirectory", 20,
+             native_off + ([] if sys.platform == "darwin" else ["-DTESSERA_WITH_EGL=OFF"]) + ["-DTESSERA_NO_ENV=ON"], 0, 1),
+        ]
         # The parent is a C++17 project when it include()s the embed file and a C++20 one when it add_subdirectory()s the root.
-        for mode, parent_std in (("embed", 17), ("subdirectory", 20)):
-            out = run(f"build and run: {mode} (parent project on C++{parent_std})", [
+        for leg in [l for l in legs if l]:
+            name, mode, parent_std, extra, expect_mask, expect_no_env = leg
+            out = run(f"build and run: {name} (parent project on C++{parent_std})", [
                 "cmake", f"-DMODE={mode}", f"-DPARENT_STD={parent_std}", f"-DTESSERA_ROOT={root}", f"-DSRC={embed_src}",
-                f"-DBIN={os.path.join(work, 'build-' + mode)}", f"-DCONFIG={args.config}", *gen,
-                "-P", os.path.join(embed_src, "run.cmake")], cwd=work, env=env)
+                f"-DBIN={os.path.join(work, 'build-' + name)}", f"-DCONFIG={args.config}",
+                "-DCONFIGURE_ARGS=" + "|".join(extra), f"-DEXPECT_BACKENDS={expect_mask}", f"-DEXPECT_NO_ENV={expect_no_env}",
+                *gen, "-P", os.path.join(embed_src, "run.cmake")], cwd=work, env=env)
             for line in out.splitlines():
-                if "embedded Tessera" in line or "context" in line:
+                if "embedded Tessera" in line or "context" in line or line.strip().lstrip("-").strip().startswith("build:"):
                     say("  " + line.strip().lstrip("-").strip())
-            results.append(f"build: {mode}")
+            results.append(f"build: {name}")
 
         # Top level: the SDK's own root CMakeLists.txt, shared library, install, consumed through find_package.
         top = os.path.join(work, "build-top")

@@ -2,6 +2,9 @@
 // Copyright 2026 Tessera contributors
 #include "cross_api.hpp"
 
+#if TESSERA_WITH_GLX &&                                                                                      \
+    TESSERA_WITH_EGL // otherwise cross_api.hpp has empty stand-ins and there is nothing to compile
+
 #include <dlfcn.h>
 
 namespace tessera::crossapi {
@@ -88,3 +91,5 @@ void releaseOtherGlxCurrent() noexcept {
 }
 
 } // namespace tessera::crossapi
+
+#endif

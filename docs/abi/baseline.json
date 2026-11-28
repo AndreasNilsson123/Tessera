@@ -40,6 +40,10 @@
    "params": "TesseraAttempt* out, int32_t capacity, int32_t* outCount",
    "return": "TesseraResult"
   },
+  "tesseraGetBuildInfo": {
+   "params": "TesseraBuildInfo* outInfo",
+   "return": "TesseraResult"
+  },
   "tesseraGetContextInfo": {
    "params": "TesseraContext context, TesseraContextInfo* outInfo",
    "return": "TesseraResult"
@@ -168,6 +172,14 @@
   "TESSERA_ATTEMPT_QUIRK": "5",
   "TESSERA_ATTEMPT_SURFACE": "3",
   "TESSERA_ATTEMPT_VERSION": "2",
+  "TESSERA_BACKEND_CGL": "0x08u",
+  "TESSERA_BACKEND_EGL": "0x04u",
+  "TESSERA_BACKEND_GLX": "0x02u",
+  "TESSERA_BACKEND_SOFTWARE": "0x10u",
+  "TESSERA_BACKEND_WGL": "0x01u",
+  "TESSERA_BUILD_FLAG_NO_ENV": "0x1u",
+  "TESSERA_BUILD_FLAG_STATIC": "0x2u",
+  "TESSERA_BUILD_FLAG_TEST_HOOKS": "0x4u",
   "TESSERA_CAVEAT_NON_CONFORMANT": "0x2u",
   "TESSERA_CAVEAT_SLOW": "0x1u",
   "TESSERA_CAVEAT_SOFTWARE": "0x4u",
@@ -390,6 +402,78 @@
     }
    ],
    "size": 224
+  },
+  "TesseraBuildInfo": {
+   "align": 8,
+   "fields": [
+    {
+     "name": "structSize",
+     "offset": 0,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "versionMajor",
+     "offset": 4,
+     "size": 4,
+     "type": "int32_t"
+    },
+    {
+     "name": "versionMinor",
+     "offset": 8,
+     "size": 4,
+     "type": "int32_t"
+    },
+    {
+     "name": "versionPatch",
+     "offset": 12,
+     "size": 4,
+     "type": "int32_t"
+    },
+    {
+     "name": "abiVersion",
+     "offset": 16,
+     "size": 4,
+     "type": "int32_t"
+    },
+    {
+     "name": "backends",
+     "offset": 20,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "flags",
+     "offset": 24,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "cxxStandard",
+     "offset": 28,
+     "size": 4,
+     "type": "int32_t"
+    },
+    {
+     "name": "compiler",
+     "offset": 32,
+     "size": 64,
+     "type": "char[64]"
+    },
+    {
+     "name": "target",
+     "offset": 96,
+     "size": 32,
+     "type": "char[32]"
+    },
+    {
+     "name": "reserved",
+     "offset": 128,
+     "size": 48,
+     "type": "uint64_t[6]"
+    }
+   ],
+   "size": 176
   },
   "TesseraConfigInfo": {
    "align": 8,

@@ -10,6 +10,13 @@ All are optional and read when the relevant part of Tessera initialises. None is
 | `TESSERA_EGL_LIBRARY` | Path of the EGL library to load instead of `libEGL.so.1` (a specific vendor, or an optional ANGLE / Mesa build, ADR 0015). Windows: the **absolute** path of `libEGL.dll`; a bare or relative name is refused (the default is System32 only). The library's own folder is searched for its dependencies (`libGLESv2.dll`, `d3dcompiler_47.dll`), then System32; never the current directory or `PATH`. |
 | `TESSERA_CGL_LIBRARY` | Path of the library to load instead of `/System/Library/Frameworks/OpenGL.framework/OpenGL` (the tests point it at a fake). |
 | `TESSERA_NO_XINITTHREADS` | Set to anything to stop the GLX backend calling `XInitThreads()`. Only for hosts that guarantee Xlib is already thread-safe (ADR 0005). |
+| `TESSERA_QUIRKS` | `off` applies no driver quirk; `-id[,-id]` switches the named ones off; `+id[,+id]` applies them on every driver (to find out whether a quirk would help). See [quirks.md](quirks.md). |
+| `TESSERA_TEST_LOSE_ON_SWAP` | Only in a build made with `TESSERA_TEST_HOOKS` (never a release): `1` makes `tesseraSwapBuffers` report a lost context, so context-lost events can be tested without a GPU reset. |
+
+A source build can ignore every variable above: compiled with `TESSERA_NO_ENV` (CMake option `TESSERA_NO_ENV=ON`, or `-DTESSERA_NO_ENV`
+when compiling by hand), no `TESSERA_*` variable has any effect, for a product whose users' environment must not choose which driver or
+library gets loaded. `tesseraGetBuildInfo` reports it (`TESSERA_BUILD_FLAG_NO_ENV`). System variables such as `DISPLAY` are not
+Tessera's and still apply. `scripts/check-env-policy.py` (ctest `env_policy`) keeps every `TESSERA_*` read behind one function.
 
 Tessera never writes to stdout or stderr; use `tesseraSetLogCallback` to see what it decided (backend, relaxed
 configurations, dropped requests).

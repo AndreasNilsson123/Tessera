@@ -83,3 +83,10 @@ interval -1 (driver reports -1):  239 frames, mean 8.319 ms (120.2 fps), ...
 
 (RTX 3060 Laptop on a 120 Hz display, composited by DWM.) It exits 1 where the driver has no swap control, because there is nothing
 to compare. See ADR 0012.
+
+## What the library contains
+
+The first lines of the report (and the `build` object of the JSON: `compiledBackends`, `noEnv`, `static`, `cxx`, `compiler`,
+`target`) come from `tesseraGetBuildInfo`: which backends this library was compiled with, whether it ignores `TESSERA_*` environment
+variables, the compiler and the target. A library built from source with a backend left out (docs/sdk.md) answers "no backend named
+..." for that backend; this is where to see that it was a build choice.

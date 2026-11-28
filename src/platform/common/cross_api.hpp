@@ -4,6 +4,10 @@
 
 #include <tessera/tessera_export.h>
 
+#include "core/build_config.hpp"
+
+#if TESSERA_WITH_GLX && TESSERA_WITH_EGL
+
 #include "core/foreign_state.hpp"
 #include "platform/egl/egl_api.hpp"
 #include "platform/x11/glx_api.hpp"
@@ -53,3 +57,22 @@ void releaseOtherEglCurrent() noexcept;
 void releaseOtherGlxCurrent() noexcept;
 
 } // namespace tessera::crossapi
+
+#else
+
+// A build with only one of the two APIs (Windows has no GLX; a build may leave either out) has nothing of the
+// other API to guard.
+namespace tessera::crossapi {
+
+struct GlxGuard {
+    GlxGuard() noexcept {}
+};
+struct EglGuard {
+    EglGuard() noexcept {}
+};
+inline void releaseOtherEglCurrent() noexcept {}
+inline void releaseOtherGlxCurrent() noexcept {}
+
+} // namespace tessera::crossapi
+
+#endif

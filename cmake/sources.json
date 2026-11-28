@@ -7,6 +7,7 @@
     "public_headers: the only files a consumer includes; everything under src/ is private and may change in any release.",
     "components[].sources: compile units. components[].files: private headers and data files they include.",
     "components[].when: any of 'any', 'windows', 'unix' (Linux/BSD: UNIX and not APPLE), 'apple'; the component is built when one matches.",
+    "components[].option: the CMake switch that can turn the component off (TESSERA_WITH_WGL, ...); its default is the platform's (see TesseraSources.cmake).",
     "components[].separate: compiled into its own object library on every platform (to keep it under the same warnings everywhere and to",
     "let tests run it against a fake library) but linked into the product only when 'when' matches."
   ],
@@ -20,6 +21,7 @@
       "when": ["any"],
       "sources": [
         "src/core/api.cpp",
+        "src/core/build_info.cpp",
         "src/core/config.cpp",
         "src/core/env.cpp",
         "src/core/error.cpp",
@@ -38,6 +40,7 @@
       "files": [
         "src/core/backend.hpp",
         "src/core/boundary.hpp",
+        "src/core/build_config.hpp",
         "src/core/config.hpp",
         "src/core/env.hpp",
         "src/core/error.hpp",
@@ -65,6 +68,7 @@
     },
     {
       "name": "wgl",
+      "option": "TESSERA_WITH_WGL",
       "when": ["windows"],
       "sources": [
         "src/platform/win32/adapter.cpp",
@@ -81,6 +85,7 @@
     },
     {
       "name": "glx",
+      "option": "TESSERA_WITH_GLX",
       "when": ["unix"],
       "sources": [
         "src/platform/x11/glx_api.cpp",
@@ -95,6 +100,7 @@
     {
       "name": "egl",
       "comment": "On Windows this is the ANGLE / software path (ADR 0015); on Linux it is the main surfaceless/device backend.",
+      "option": "TESSERA_WITH_EGL",
       "when": ["windows", "unix"],
       "sources": [
         "src/platform/egl/egl_api.cpp",
@@ -119,6 +125,7 @@
     },
     {
       "name": "cgl",
+      "option": "TESSERA_WITH_CGL",
       "when": ["apple"],
       "separate": true,
       "sources": [

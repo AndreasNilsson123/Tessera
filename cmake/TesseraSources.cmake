@@ -8,11 +8,115 @@
 # sets, in the caller's scope:
 #   TESSERA_CORE_SOURCES   absolute paths of the compile units of every component that applies to this platform and is not
 #                          "separate" (core, the native backends)
-#   TESSERA_CGL_SOURCES    the compile units of the "separate" component(s) (CGL), built on every platform, linked on Apple only
+#   TESSERA_CGL_SOURCES    the compile units of the "separate" component(s) (CGL), built on every platform
+#   TESSERA_CGL_LINKED     ON when that component is part of the product (Apple, and TESSERA_WITH_CGL)
 #   TESSERA_COMPONENTS     names of the components that apply to this platform
 #   TESSERA_ALL_FILES      every file of the manifest (public headers, sources, private files), for IDEs and the SDK archive
 #
 # The manifest is re-read (CMake re-configures) whenever it changes.
+#
+# Which backends are built is the embedder's choice (ROADMAP 13.3): TESSERA_WITH_WGL / _GLX / _EGL / _CGL / _SOFTWARE and
+# TESSERA_NO_ENV. tessera_resolve_switches() fills in the platform defaults for any that the caller did not set, checks the
+# combination, and tessera_switch_definitions() turns them into the compile definitions that src/core/build_config.hpp reads.
+
+# The platform's default for each backend switch, in TESSERA_DEFAULT_<NAME>.
+function(tessera_default_switches)
+    foreach(_b WGL GLX EGL CGL)
+        set(_v OFF)
+        if(_b STREQUAL "WGL" AND WIN32)
+            set(_v ON)
+        elseif(_b STREQUAL "GLX" AND UNIX AND NOT APPLE)
+            set(_v ON)
+        elseif(_b STREQUAL "EGL" AND (WIN32 OR (UNIX AND NOT APPLE)))
+            set(_v ON)
+        elseif(_b STREQUAL "CGL" AND APPLE)
+            set(_v ON)
+        endif()
+        set(TESSERA_DEFAULT_${_b} ${_v} PARENT_SCOPE)
+    endforeach()
+endfunction()
+
+# For a caller that has no option() of its own (tessera-embed.cmake): define whatever was not set, then check the combination.
+macro(tessera_resolve_switches)
+    tessera_default_switches()
+    foreach(_b WGL GLX EGL CGL)
+        if(NOT DEFINED TESSERA_WITH_${_b})
+            set(TESSERA_WITH_${_b} ${TESSERA_DEFAULT_${_b}})
+        endif()
+    endforeach()
+    if(NOT DEFINED TESSERA_WITH_SOFTWARE)
+        set(TESSERA_WITH_SOFTWARE ${TESSERA_WITH_EGL})
+    endif()
+    tessera_check_switches()
+endmacro()
+
+function(tessera_check_switches)
+    if(TESSERA_WITH_WGL AND NOT WIN32)
+        message(FATAL_ERROR "TESSERA_WITH_WGL needs Windows")
+    endif()
+    if(TESSERA_WITH_GLX AND NOT (UNIX AND NOT APPLE))
+        message(FATAL_ERROR "TESSERA_WITH_GLX needs X11 (Linux/BSD)")
+    endif()
+    if(TESSERA_WITH_EGL AND APPLE)
+        message(FATAL_ERROR "TESSERA_WITH_EGL is not available on macOS in this version")
+    endif()
+    if(TESSERA_WITH_SOFTWARE AND NOT TESSERA_WITH_EGL)
+        message(FATAL_ERROR "TESSERA_WITH_SOFTWARE needs TESSERA_WITH_EGL: the CPU renderer is reached through EGL")
+    endif()
+    if(NOT (TESSERA_WITH_WGL OR TESSERA_WITH_GLX OR TESSERA_WITH_EGL OR TESSERA_WITH_CGL))
+        message(WARNING "Tessera: every backend is switched off. The library builds, but every context request fails with UNSUPPORTED.")
+    endif()
+endfunction()
+
+# True when any switch differs from the platform default (Tessera's own tests assume the defaults).
+function(tessera_switches_are_custom out)
+    tessera_default_switches()
+    set(_custom OFF)
+    foreach(_b WGL GLX EGL CGL)
+        if(TESSERA_WITH_${_b})
+            set(_have ON)
+        else()
+            set(_have OFF)
+        endif()
+        if(NOT _have STREQUAL TESSERA_DEFAULT_${_b})
+            set(_custom ON)
+        endif()
+    endforeach()
+    # Software follows EGL unless said otherwise.
+    if(TESSERA_WITH_SOFTWARE)
+        set(_sw ON)
+    else()
+        set(_sw OFF)
+    endif()
+    if(TESSERA_WITH_EGL)
+        set(_egl ON)
+    else()
+        set(_egl OFF)
+    endif()
+    if(NOT _sw STREQUAL _egl)
+        set(_custom ON)
+    endif()
+    if(TESSERA_NO_ENV)
+        set(_custom ON)
+    endif()
+    set(${out} ${_custom} PARENT_SCOPE)
+endfunction()
+
+# The compile definitions that carry the switches into src/core/build_config.hpp.
+function(tessera_switch_definitions out)
+    set(_defs "")
+    foreach(_b WGL GLX EGL CGL SOFTWARE)
+        if(TESSERA_WITH_${_b})
+            list(APPEND _defs TESSERA_WITH_${_b}=1)
+        else()
+            list(APPEND _defs TESSERA_WITH_${_b}=0)
+        endif()
+    endforeach()
+    if(TESSERA_NO_ENV)
+        list(APPEND _defs TESSERA_NO_ENV)
+    endif()
+    set(${out} "${_defs}" PARENT_SCOPE)
+endfunction()
 
 function(_tessera_manifest_applies out)
     set(_applies FALSE)
@@ -61,6 +165,7 @@ function(tessera_load_manifest root)
 
     set(_core "")
     set(_separate "")
+    set(_cgl_linked OFF)
     set(_components "")
     set(_all "")
 
@@ -80,6 +185,11 @@ function(tessera_load_manifest root)
         if(_err)
             set(_sep OFF)
         endif()
+        # The switch that governs this component (TESSERA_WITH_WGL, ...), if it has one.
+        string(JSON _opt ERROR_VARIABLE _err GET "${_json}" components ${_i} option)
+        if(_err)
+            set(_opt "")
+        endif()
 
         set(_abs_sources "")
         foreach(_s ${_sources})
@@ -90,9 +200,16 @@ function(tessera_load_manifest root)
         endforeach()
 
         _tessera_manifest_applies(_applies ${_when})
+        if(_opt AND NOT ${_opt})
+            set(_applies FALSE)
+        endif()
         if(_sep)
-            # Built everywhere; the caller decides whether to link it.
+            # Built everywhere (so it stays under the same warnings and tests can run it against a fake library); linked only
+            # where it applies.
             list(APPEND _separate ${_abs_sources})
+            if(_applies AND _name STREQUAL "cgl")
+                set(_cgl_linked ON)
+            endif()
         elseif(_applies)
             list(APPEND _core ${_abs_sources})
         endif()
@@ -103,6 +220,7 @@ function(tessera_load_manifest root)
 
     set(TESSERA_CORE_SOURCES ${_core} PARENT_SCOPE)
     set(TESSERA_CGL_SOURCES ${_separate} PARENT_SCOPE)
+    set(TESSERA_CGL_LINKED ${_cgl_linked} PARENT_SCOPE)
     set(TESSERA_COMPONENTS ${_components} PARENT_SCOPE)
     set(TESSERA_ALL_FILES ${_all} PARENT_SCOPE)
 endfunction()

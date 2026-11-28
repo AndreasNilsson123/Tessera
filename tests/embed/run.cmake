@@ -3,7 +3,7 @@
 #
 # ctest driver for tests/embed: configure the stand-in parent project against this checkout, build it, run its consumer, and
 # check that `cmake --install` of the parent installs nothing of Tessera's.
-#   cmake -DMODE=... -DTESSERA_ROOT=... -DSRC=... -DBIN=... [-DPARENT_STD=17|20 -DGENERATOR=... -DCONFIG=... -DCC=... -DCXX=... -DPLATFORM=...] -P run.cmake
+#   cmake -DMODE=... -DTESSERA_ROOT=... -DSRC=... -DBIN=... [-DPARENT_STD=17|20 -DCONFIGURE_ARGS=a|b -DEXPECT_BACKENDS=n -DEXPECT_NO_ENV=0|1 -DGENERATOR=... -DCONFIG=... -DCC=... -DCXX=... -DPLATFORM=...] -P run.cmake
 # TESSERA_ROOT may be a full checkout or an unpacked source SDK (scripts/sdk-smoke.py does the latter).
 foreach(_v MODE TESSERA_ROOT SRC BIN)
     if(NOT DEFINED ${_v})
@@ -29,6 +29,18 @@ if(CXX)
 endif()
 if(PARENT_STD)
     list(APPEND _args -DPARENT_STD=${PARENT_STD})
+endif()
+# Extra configure arguments for the parent project, separated by '|' (the backend switches, TESSERA_NO_ENV).
+if(CONFIGURE_ARGS)
+    string(REPLACE "|" ";" _extra "${CONFIGURE_ARGS}")
+    list(APPEND _args ${_extra})
+endif()
+# What the consumer must find in the library it was linked with (see consumer.c).
+if(DEFINED EXPECT_BACKENDS)
+    set(ENV{TESSERA_EXPECT_BACKENDS} "${EXPECT_BACKENDS}")
+endif()
+if(DEFINED EXPECT_NO_ENV)
+    set(ENV{TESSERA_EXPECT_NO_ENV} "${EXPECT_NO_ENV}")
 endif()
 if(PLATFORM)
     list(APPEND _args -A ${PLATFORM})

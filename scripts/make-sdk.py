@@ -55,6 +55,9 @@ EXTRA = [
     "cmake/tessera-embed.cmake",
     "docs/sdk.md",
     "docs/abi-policy.md",
+    "docs/environment.md",
+    "docs/quirks.md",
+    "docs/adr/0021-build-configuration-and-build-info.md",
 ]
 
 README = """# Tessera {version} - source SDK
@@ -193,6 +196,24 @@ def select_files(tree):
     return manifest, sorted(paths)
 
 
+MD_LINK = re.compile(r"\]\(([^)#\s]+)(?:#[^)]*)?\)")
+
+
+def dangling_links(contents):
+    """Relative links in the archive's own markdown pages that point at a file the archive does not hold."""
+    missing = []
+    for path, data in contents.items():
+        if not path.endswith(".md"):
+            continue
+        for target in MD_LINK.findall(data.decode("utf-8")):
+            if re.match(r"^[a-z][a-z0-9+.-]*:", target) or target.startswith("/"):
+                continue
+            resolved = os.path.normpath(os.path.join(os.path.dirname(path), target)).replace(os.sep, "/")
+            if resolved not in contents:
+                missing.append(f"{path} -> {target}")
+    return missing
+
+
 def build_contents(tree, ref, root, epoch_override):
     manifest, paths = select_files(tree)
     version = version_of(tree)
@@ -223,6 +244,7 @@ def build_contents(tree, ref, root, epoch_override):
     info["files"] = [
         {"path": p, "size": len(d), "sha256": hashlib.sha256(d).hexdigest()} for p, d in sorted(contents.items())
     ]
+    info["dangling_doc_links"] = dangling_links(contents)
     contents["tessera-sdk.json"] = (json.dumps(info, indent=2, sort_keys=False) + "\n").encode("utf-8")
     return version, epoch, info, dict(sorted(contents.items()))
 
@@ -372,7 +394,7 @@ def self_test():
             os.makedirs(dst)
             for item in ("src", "include", "cmake", "docs", "scripts"):
                 shutil.copytree(os.path.join(DEFAULT_ROOT, item), os.path.join(dst, item),
-                                ignore=shutil.ignore_patterns("__pycache__", "compat-samples", "abi", "adr"))
+                                ignore=shutil.ignore_patterns("__pycache__", "compat-samples", "abi"))
             for f in ("LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "CMakeLists.txt"):
                 shutil.copy(os.path.join(DEFAULT_ROOT, f), dst)
             return dst
@@ -413,6 +435,8 @@ def self_test():
                 failures.append(f"{n} must not be in the minimal SDK")
             if b"\r" in zdata[n]:
                 failures.append(f"{n} has CR characters: line endings were not normalised")
+        if info.get("dangling_doc_links"):
+            failures.append(f"the archive's pages link to files it does not hold: {info['dangling_doc_links']}")
         sbom = json.load(open([p for p in a[1] if p.endswith(".cdx.json")][0], encoding="utf-8"))
         if len(sbom["components"]) != len(info["files"]):
             failures.append("the SBOM does not list every file")

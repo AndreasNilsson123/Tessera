@@ -13,6 +13,11 @@
 #
 # Variables you may set before the include:
 #   TESSERA_EMBED_WARNINGS   ON = build with Tessera's own warning flags (default OFF: your build log stays yours)
+#   TESSERA_WITH_WGL, TESSERA_WITH_GLX, TESSERA_WITH_EGL, TESSERA_WITH_CGL, TESSERA_WITH_SOFTWARE
+#                            ON/OFF: which backends to build. Default: what the platform has (WGL+EGL on Windows, GLX+EGL on
+#                            Linux/BSD, CGL on macOS); SOFTWARE follows EGL. A backend you leave out is simply not there:
+#                            tesseraGetBuildInfo() says so and a request only it could serve fails with UNSUPPORTED.
+#   TESSERA_NO_ENV           ON = no TESSERA_* environment variable has any effect (docs/environment.md)
 #
 # Requirements: CMake 3.21, a C++17 compiler, languages C and CXX enabled by the calling project (CXX is needed to build, C by
 # consumers of the header).
@@ -32,11 +37,13 @@ get_filename_component(TESSERA_SOURCE_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLU
 
 include("${CMAKE_CURRENT_LIST_DIR}/TesseraSources.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/TesseraOptions.cmake")
+tessera_resolve_switches() # TESSERA_WITH_WGL/GLX/EGL/CGL/SOFTWARE and TESSERA_NO_ENV, if you set them; else the platform's defaults
+tessera_switch_definitions(_tessera_switch_definitions)
 tessera_load_manifest("${TESSERA_SOURCE_ROOT}")
 
-# The cgl component is "separate" in the manifest (built on every platform for the tests); an embedder only wants it on Apple.
+# The cgl component is "separate" in the manifest (built on every platform for the tests); an embedder links it only where it applies.
 set(_tessera_embed_sources ${TESSERA_CORE_SOURCES})
-if(APPLE)
+if(TESSERA_CGL_LINKED)
     list(APPEND _tessera_embed_sources ${TESSERA_CGL_SOURCES})
 endif()
 
@@ -47,7 +54,7 @@ target_include_directories(tessera
     PRIVATE "${TESSERA_SOURCE_ROOT}/src")
 target_compile_definitions(tessera
     PUBLIC  TESSERA_STATIC
-    PRIVATE TESSERA_BUILDING)
+    PRIVATE TESSERA_BUILDING ${_tessera_switch_definitions})
 
 find_package(Threads REQUIRED)
 target_link_libraries(tessera PRIVATE Threads::Threads ${CMAKE_DL_LIBS})

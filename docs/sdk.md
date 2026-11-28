@@ -68,9 +68,35 @@ consumer.
 Works and is tested: Windows x64 (MSVC) and Linux x64 (gcc), both ways above and the archive; macOS builds in CI through the
 normal build, not yet through these entry points or the archive.
 
-Not done yet (see ROADMAP Phase 13): compile-time switches to leave out a backend or feature, `TESSERA_NO_ENV`, a symbol
-prefix for two copies in one process, a plain compiler-line recipe without CMake, a unity build, the porting guide and
+Not done yet (see ROADMAP Phase 13): switches for features inside a backend (window attach, adapters, trace, quirks, the pool),
+compile-time loader defaults, a symbol prefix for two copies in one process, a plain compiler-line recipe without CMake (you can
+pass the switches above with `-D`, but nothing lists the files and flags for you yet), a unity build, the porting guide and
 conformance suite, and compile-only jobs for other targets (ARM64, 32-bit, MinGW, BSD, Android).
+
+## Choosing what is built
+
+By default Tessera builds the backends its platform has. Turn one off and its source is not compiled; the C API stays the same, and
+a request only that backend could serve fails with `UNSUPPORTED`.
+
+| Switch (CMake option or variable; `-D` for a hand-written build) | Default |
+|---|---|
+| `TESSERA_WITH_WGL` | Windows |
+| `TESSERA_WITH_GLX` | Linux/BSD |
+| `TESSERA_WITH_EGL` | Windows (ANGLE and the CPU renderer), Linux/BSD |
+| `TESSERA_WITH_CGL` | macOS |
+| `TESSERA_WITH_SOFTWARE` (the CPU renderer, reached through EGL; registration only) | on wherever EGL is on |
+| `TESSERA_NO_ENV` | off: no `TESSERA_*` environment variable has any effect when on ([environment.md](environment.md)) |
+
+```cmake
+set(TESSERA_WITH_GLX OFF)                 # a product that only ever runs on Wayland/EGL, say
+set(TESSERA_NO_ENV ON)
+include(third_party/tessera/cmake/tessera-embed.cmake)
+```
+
+`tesseraGetBuildInfo()` (and `tessera-diag`) says what a given library contains: the backends, whether the environment is ignored,
+the compiler, the C++ standard, the target. With every backend off the library still builds, initialises and answers; it just cannot
+serve a request. Tessera's own tests assume the defaults, so the root CMake refuses `TESSERA_BUILD_TESTS=ON` together with a
+non-default switch. Background and what is not done: [ADR 0021](adr/0021-build-configuration-and-build-info.md).
 
 ## The source archive
 

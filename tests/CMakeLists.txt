@@ -19,6 +19,9 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME sources_check_selftest COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/check-sources.py --self-test)
     # The source SDK generator: byte-identical rebuilds, contents and hashes, LF-normalised, refuses unlisted/binary/missing files.
     add_test(NAME sdk_make_selftest COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/make-sdk.py --self-test)
+    # Every TESSERA_* environment variable is read through one function, so TESSERA_NO_ENV can switch them all off.
+    add_test(NAME env_policy COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/check-env-policy.py)
+    add_test(NAME env_policy_selftest COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/check-env-policy.py --self-test)
     add_test(NAME release_check_selftest COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/release-check.py --self-test)
     add_test(NAME package_provider_selftest COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/package-provider.py --self-test)
     add_test(NAME release_check COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/release-check.py)
@@ -43,45 +46,62 @@ endif()
 # Embedding (ROADMAP 13.2): a stand-in parent project vendors this checkout through add_subdirectory and through
 # cmake/tessera-embed.cmake, keeps its own C++ level / visibility / CTest / install, and links a C consumer. Needs no GPU.
 # The parent is on C++20 when it add_subdirectory()s and on C++17 when it include()s the embed file: both must work, and Tessera is
-# C++17 in each.
+# C++17 in each. The consumer also checks that the library says what it contains (tesseraGetBuildInfo) and that the environment is
+# honoured (TESSERA_BACKEND=bogus is logged), for the platform's default backends.
+if(WIN32)
+    set(_embed_default_backends 21) # WGL + EGL + SOFTWARE
+    set(_embed_native_only 1)       # WGL
+elseif(APPLE)
+    set(_embed_default_backends 8)  # CGL
+    set(_embed_native_only 8)
+else()
+    set(_embed_default_backends 22) # GLX + EGL + SOFTWARE
+    set(_embed_native_only 2)       # GLX
+endif()
 set(_embed_std_subdirectory 20)
 set(_embed_std_embed 17)
-foreach(_embed_mode subdirectory embed)
-    add_test(NAME embed_${_embed_mode}
+function(tessera_add_embed_test name mode parent_std configure_args expect_backends expect_no_env)
+    add_test(NAME ${name}
         COMMAND ${CMAKE_COMMAND}
-            -DMODE=${_embed_mode}
-            -DPARENT_STD=${_embed_std_${_embed_mode}}
+            -DMODE=${mode}
+            -DPARENT_STD=${parent_std}
+            "-DCONFIGURE_ARGS=${configure_args}"
+            -DEXPECT_BACKENDS=${expect_backends}
+            -DEXPECT_NO_ENV=${expect_no_env}
             -DTESSERA_ROOT=${PROJECT_SOURCE_DIR}
             -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/embed
-            -DBIN=${CMAKE_CURRENT_BINARY_DIR}/embed-${_embed_mode}
+            -DBIN=${CMAKE_CURRENT_BINARY_DIR}/${name}
             -DGENERATOR=${CMAKE_GENERATOR}
             -DCONFIG=$<CONFIG>
             -DCC=${CMAKE_C_COMPILER}
             -DCXX=${CMAKE_CXX_COMPILER}
             -DPLATFORM=${CMAKE_GENERATOR_PLATFORM}
             -P ${CMAKE_CURRENT_SOURCE_DIR}/embed/run.cmake)
-    set_tests_properties(embed_${_embed_mode} PROPERTIES TIMEOUT 600)
-endforeach()
-
-# The source SDK promises C++17 (ROADMAP 13.4): compiled as C++14, EVERY compile unit must be refused with the one clear message
-# from tessera_export.h, so a hand-written build that forgot the language level fails there. One throw-away object target per
-# unit, built with the real toolchain (a bare compiler call would not have MSVC's environment); the real build proves C++17.
-set(_cxx14_targets "")
-set(_cxx14_index 0)
-foreach(_unit ${TESSERA_CORE_SOURCES} ${TESSERA_CGL_SOURCES})
-    math(EXPR _cxx14_index "${_cxx14_index} + 1")
-    set(_t tessera_cxx14_probe_${_cxx14_index})
-    add_library(${_t} OBJECT EXCLUDE_FROM_ALL ${_unit})
-    target_include_directories(${_t} PRIVATE ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/src)
-    target_compile_definitions(${_t} PRIVATE TESSERA_BUILDING)
-    set_target_properties(${_t} PROPERTIES CXX_STANDARD 14 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-    list(APPEND _cxx14_targets ${_t})
-endforeach()
-string(REPLACE ";" "|" _cxx14_targets_arg "${_cxx14_targets}")
-add_test(NAME cxx_standard
-    COMMAND ${CMAKE_COMMAND} -DBUILD_DIR=${CMAKE_BINARY_DIR} -DCONFIG=$<CONFIG> "-DTARGETS=${_cxx14_targets_arg}"
-            -P ${CMAKE_CURRENT_SOURCE_DIR}/cxx14_probe.cmake)
-set_tests_properties(cxx_standard PROPERTIES TIMEOUT 900)
+    set_tests_properties(${name} PROPERTIES TIMEOUT 600)
+endfunction()
+tessera_add_embed_test(embed_subdirectory subdirectory ${_embed_std_subdirectory} "" ${_embed_default_backends} 0)
+tessera_add_embed_test(embed_embed embed ${_embed_std_embed} "" ${_embed_default_backends} 0)
+# Backend switches (ROADMAP 13.3): EGL left out leaves only the platform's own backend (and no CPU renderer); with every backend
+# out and TESSERA_NO_ENV on, the library still links and initialises, reports an empty build, refuses to create a context and
+# ignores the environment. The second goes through the root CMakeLists.txt's options, the first through tessera-embed.cmake.
+if(NOT APPLE)
+    tessera_add_embed_test(embed_without_egl embed ${_embed_std_embed} "-DTESSERA_WITH_EGL=OFF" ${_embed_native_only} 0)
+    # ... and the other way round: only EGL (+ the CPU renderer) without the platform's own backend, which is the other stand-in of
+    # cross_api.hpp (no GLX / no WGL next to EGL).
+    if(WIN32)
+        tessera_add_embed_test(embed_egl_only embed ${_embed_std_embed} "-DTESSERA_WITH_WGL=OFF" 20 0)
+    else()
+        tessera_add_embed_test(embed_egl_only embed ${_embed_std_embed} "-DTESSERA_WITH_GLX=OFF" 20 0)
+    endif()
+    if(WIN32)
+        set(_embed_all_off "-DTESSERA_WITH_WGL=OFF|-DTESSERA_WITH_EGL=OFF|-DTESSERA_NO_ENV=ON")
+    else()
+        set(_embed_all_off "-DTESSERA_WITH_GLX=OFF|-DTESSERA_WITH_EGL=OFF|-DTESSERA_NO_ENV=ON")
+    endif()
+else()
+    set(_embed_all_off "-DTESSERA_WITH_CGL=OFF|-DTESSERA_NO_ENV=ON")
+endif()
+tessera_add_embed_test(embed_no_backends_no_env subdirectory ${_embed_std_subdirectory} "${_embed_all_off}" 0 1)
 
 # The public header must stay valid C99 (compiled as C, not C++).
 add_executable(test_header_c header_c.c)

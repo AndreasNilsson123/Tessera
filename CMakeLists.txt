@@ -45,6 +45,24 @@ option(TESSERA_TEST_HOOKS "Compile test-only hooks into the library (never in a 
 option(TESSERA_BUILD_JAVA "Build the Java bindings: JNI glue inside the library plus bindings/java (needs a JDK 11+)" OFF)
 option(TESSERA_SANITIZE "Sanitizer to enable: address, undefined, thread (or empty)" "")
 
+# What the library contains (docs/sdk.md, ROADMAP 13.3). Each backend defaults to what the platform has; turn one off to leave its
+# source out of the build. The C API is the same either way: a backend that is not there simply never serves a request.
+include(cmake/TesseraSources.cmake)
+tessera_default_switches()
+option(TESSERA_WITH_WGL "Build the Windows WGL backend" ${TESSERA_DEFAULT_WGL})
+option(TESSERA_WITH_GLX "Build the X11 GLX backend" ${TESSERA_DEFAULT_GLX})
+option(TESSERA_WITH_EGL "Build the EGL backend (and with it the CPU renderer's code)" ${TESSERA_DEFAULT_EGL})
+option(TESSERA_WITH_CGL "Link the macOS CGL backend" ${TESSERA_DEFAULT_CGL})
+option(TESSERA_WITH_SOFTWARE "Register the CPU renderer (reached through EGL, never in the default order)" ${TESSERA_WITH_EGL})
+option(TESSERA_NO_ENV "Ignore every TESSERA_* environment variable (for products whose users' environment must not pick drivers)" OFF)
+tessera_check_switches()
+tessera_switches_are_custom(_tessera_custom_switches)
+if(_tessera_custom_switches AND TESSERA_BUILD_TESTS)
+    message(FATAL_ERROR "TESSERA_WITH_* / TESSERA_NO_ENV change what the library contains, and Tessera's own tests assume the "
+                        "platform defaults: set TESSERA_BUILD_TESTS=OFF (tests/embed and the SDK smoke test cover the switches).")
+endif()
+tessera_switch_definitions(TESSERA_SWITCH_DEFINITIONS)
+
 # The language level, PIC and visibility of Tessera's own targets are set per target (tessera_apply_options). These directory-wide
 # defaults only serve the test and tool targets of a stand-alone build, and are never set when Tessera is a subproject.
 if(PROJECT_IS_TOP_LEVEL)
@@ -64,7 +82,6 @@ include(cmake/TesseraOptions.cmake)
 
 # The list of source files is cmake/sources.json (also read by cmake/tessera-embed.cmake, scripts/check-sources.py and the SDK
 # archive); nothing is listed here.
-include(cmake/TesseraSources.cmake)
 tessera_load_manifest("${CMAKE_CURRENT_SOURCE_DIR}")
 message(STATUS "Tessera components: ${TESSERA_COMPONENTS}")
 
@@ -74,7 +91,7 @@ add_library(tessera_core OBJECT ${TESSERA_CORE_SOURCES})
 target_include_directories(tessera_core
     PUBLIC  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     PRIVATE src)
-target_compile_definitions(tessera_core PRIVATE TESSERA_BUILDING)
+target_compile_definitions(tessera_core PRIVATE TESSERA_BUILDING ${TESSERA_SWITCH_DEFINITIONS})
 if(TESSERA_TEST_HOOKS)
     target_compile_definitions(tessera_core PRIVATE TESSERA_TEST_HOOKS)
 endif()
@@ -101,7 +118,7 @@ endif()
 tessera_apply_options(tessera_cgl)
 
 set(TESSERA_PLATFORM_OBJECTS "")
-if(APPLE)
+if(TESSERA_CGL_LINKED)
     set(TESSERA_PLATFORM_OBJECTS $<TARGET_OBJECTS:tessera_cgl>)
 endif()
 

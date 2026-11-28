@@ -31,7 +31,7 @@ extern "C" {
 /* ---------------------------------------------------------------- version */
 
 #define TESSERA_VERSION_MAJOR 0
-#define TESSERA_VERSION_MINOR 16
+#define TESSERA_VERSION_MINOR 17
 #define TESSERA_VERSION_PATCH 0
 
 /** Incremented on every incompatible change to the C ABI, independent of the semantic version. */
@@ -71,6 +71,57 @@ TESSERA_API const char* TESSERA_CALL tesseraResultString(TesseraResult result);
  * clear it). Valid until the next Tessera call on this thread.
  */
 TESSERA_API const char* TESSERA_CALL tesseraGetLastErrorMessage(void);
+
+/* ------------------------------------------------------------ build information
+ *
+ * What THIS build of the library contains. It matters when the library was compiled from source by somebody
+ * else, who chose which backends to include (docs/sdk.md): the C API is the same in every build, but a
+ * backend that was left out is not there to serve a request, and the environment-variable overrides may have
+ * been compiled out.
+ */
+
+/** TesseraBuildInfo::backends (bitmask): the backends compiled into this library. */
+#define TESSERA_BACKEND_WGL 0x01u      /**< Windows WGL */
+#define TESSERA_BACKEND_GLX 0x02u      /**< X11 GLX */
+#define TESSERA_BACKEND_EGL 0x04u      /**< EGL (surfaceless, device, windows; ANGLE on Windows) */
+#define TESSERA_BACKEND_CGL 0x08u      /**< macOS CGL */
+#define TESSERA_BACKEND_SOFTWARE 0x10u /**< the CPU renderer, reached through EGL */
+
+/** TesseraBuildInfo::flags (bitmask) */
+#define TESSERA_BUILD_FLAG_NO_ENV                                                                            \
+    0x1u /**< compiled with TESSERA_NO_ENV: no TESSERA_* environment variable has any effect */
+#define TESSERA_BUILD_FLAG_STATIC 0x2u     /**< built as a static library */
+#define TESSERA_BUILD_FLAG_TEST_HOOKS 0x4u /**< built with the test-only hooks (never a release) */
+
+typedef struct TesseraBuildInfo {
+    uint32_t structSize;  /**< in: sizeof(TesseraBuildInfo); the library writes at most this many bytes */
+    int32_t versionMajor; /**< TESSERA_VERSION_* this library was built from */
+    int32_t versionMinor;
+    int32_t versionPatch;
+    int32_t abiVersion; /**< TESSERA_ABI_VERSION this library was built from */
+    uint32_t
+        backends; /**< TESSERA_BACKEND_* compiled in; 0 means every context request fails with UNSUPPORTED */
+    uint32_t flags;       /**< TESSERA_BUILD_FLAG_* */
+    int32_t cxxStandard;  /**< the C++ standard the library was compiled as, in __cplusplus form (201703 =
+                             C++17) */
+    char compiler[64];    /**< compiler and version, e.g. "msvc 1938", "gcc 13.2.0", "clang 18.1.8"; UTF-8,
+                             NUL-terminated */
+    char target[32];      /**< operating system and architecture, e.g. "windows-x86_64", "linux-arm64" */
+    uint64_t reserved[6]; /**< zero */
+} TesseraBuildInfo;
+
+static inline TesseraBuildInfo tesseraDefaultBuildInfo(void) {
+    TesseraBuildInfo i;
+    memset(&i, 0, sizeof i);
+    i.structSize = (uint32_t)sizeof i;
+    return i;
+}
+
+/**
+ * Describes this build of the library. Needs no tesseraInit, takes no lock and never touches the system, so
+ * it is safe to call first, from any thread. INVALID_ARGUMENT for a NULL pointer or a structSize below 8.
+ */
+TESSERA_API TesseraResult TESSERA_CALL tesseraGetBuildInfo(TesseraBuildInfo* outInfo);
 
 /* -------------------------------------------------------------- lifecycle
  *

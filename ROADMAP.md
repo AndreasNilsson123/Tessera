@@ -67,7 +67,7 @@ Phases 0-9 are **built and tested on the one machine this was developed on** (Wi
 | post-9 Driver features | context priority, EGL device selection by UUID, `XInitThreads` detection (ABI 0.11.0) | ADR 0013 |
 | post-9 Other toolkits' windows | `tesseraCreateContextForNativeWindow`, Wayland and X11 windows through EGL, `tesseraResizeWindow` (ABI 0.12.0) | ADR 0014 |
 | 12 Selection depth | **Planned, not started:** format ranking and enumeration, relaxation and acceleration reporting, quirk table, adapter inventory, attempt trace | see Phase 12 |
-| 13 Source SDK | **Started (13.1, 13.2 first half, 13.4 C++17 contract, 13.6):** source manifest + completeness test, an embeddable build (`add_subdirectory` and `cmake/tessera-embed.cmake`, proven by `tests/embed`), C++17 guard and tests, the reproducible source archive (`make-sdk.py`) with a clean-directory smoke test (`sdk-smoke.py`) and CI/release jobs (not yet run remotely), `docs/sdk.md`. **Planned:** compile-time backend/feature switches and symbol prefix, plain-compiler recipe, unity build, porting guide and conformance suite | see Phase 13 |
+| 13 Source SDK | **Started (13.1, 13.2 first half, 13.3 backend switches + build info + no-env, 13.4 C++17 contract, 13.6):** source manifest + completeness test, an embeddable build (`add_subdirectory` and `cmake/tessera-embed.cmake`, proven by `tests/embed`), C++17 guard and tests, the reproducible source archive (`make-sdk.py`) with a clean-directory smoke test (`sdk-smoke.py`) and CI/release jobs (not yet run remotely), `docs/sdk.md`. **Planned:** feature switches inside a backend, loader defaults, symbol prefix, plain-compiler recipe, unity build, porting guide and conformance suite | see Phase 13 |
 
 Verified here: WGL (NVIDIA), GLX and EGL (Mesa), Java JNI+FFM on Windows (JavaFX D3D and software pipelines), Java JNI on Linux (JavaFX software **and OpenGL/es2** pipelines, LWJGL; Mesa D3D12 via WSLg and llvmpipe), ASan/UBSan/TSan on everything that needs no GPU.
 
@@ -419,17 +419,31 @@ we document is built by CI from the SDK archive, never from the full repository.
 
 Today the platform decides; the embedder should.
 
-- [ ] **Backend selection**: `TESSERA_WITH_WGL`, `_GLX`, `_EGL`, `_CGL`, `_SOFTWARE` (defaulting to what the target
-  platform supports). A product for one platform or one driver family compiles only that; a locked-down platform can
-  leave out X11 entirely. `platform/builtin.cpp` registers exactly what was compiled.
-- [ ] **Feature trimming**, each switch independently testable: window attach, adapter selection (the DXGI
-  dependency on Windows), diagnostics/trace, the quirk table, the context pool. Compiled-out entry points return
-  `UNSUPPORTED` and `tesseraGetBuildInfo` (new, **ABI**) tells the host what this build contains (backends,
-  features, source-SDK version, ABI version) so a host can adapt instead of failing late.
-- [ ] **Environment policy**: `TESSERA_NO_ENV` removes every `TESSERA_*` environment override (`TESSERA_BACKEND`,
-  `TESSERA_EGL_PLATFORM`, `TESSERA_EGL_LIBRARY`, `TESSERA_QUIRKS`, …) at compile time, for products that must not
-  let the user's environment change which driver or library is loaded. The default for the shipped library does not
-  change. Tested both ways, including a test that the overrides are really inert.
+- [x] **Backend selection**: `TESSERA_WITH_WGL`, `_GLX`, `_EGL`, `_CGL`, `_SOFTWARE` (CMake options of the root build, plain variables
+  before `include(tessera-embed.cmake)`, `-D` for a hand-written build); defaults are the platform's. `src/core/build_config.hpp` is the
+  one place that supplies the defaults and rejects impossible combinations; `platform/builtin.cpp` registers exactly what is
+  compiled in; `cmake/sources.json` names the option that governs each component, so a backend that is off is not compiled.
+  `cross_api` has empty stand-ins when only one of GLX/EGL is built (it replaces the `_WIN32` copy that lived in
+  `egl_backend.cpp`). Tested: default, EGL off, native backend off (EGL only), and everything off with `TESSERA_NO_ENV`
+  (`embed_*` ctests, each asserting the backend mask the library reports; the last also that creating a context returns
+  `UNSUPPORTED`), and the same four legs on the unpacked SDK archive (`sdk-smoke.py`). Windows (MSVC) and Linux (gcc) pass;
+  macOS and BSD have not run it. **Limits:** `TESSERA_WITH_SOFTWARE=0` stops the CPU renderer being *registered* (its code
+  stays in the EGL unit); Tessera's own tests assume the defaults, so the root CMake refuses tests together with a
+  non-default switch; ADR 0021.
+- [~] **Feature trimming**: **`tesseraGetBuildInfo` is done** (ABI 0.17.0, additive: version, ABI, `TESSERA_BACKEND_*` mask,
+  `TESSERA_BUILD_FLAG_NO_ENV/STATIC/TEST_HOOKS`, C++ standard, compiler, target; needs no init; short-struct and NULL cases
+  tested; `tessera-diag` prints it, text and JSON). **Not done:** the switches themselves for window attach, adapter selection (the
+  DXGI dependency), diagnostics/trace, the quirk table and the pool, and the "compiled-out entry point returns `UNSUPPORTED`"
+  behaviour that goes with them. When one lands it gets a bit or field in the reserved space of `TesseraBuildInfo`. No Java
+  wrapper for `tesseraGetBuildInfo` yet.
+- [x] **Environment policy**: `TESSERA_NO_ENV` (CMake option, embed variable, or `-D`) makes every `TESSERA_*` variable inert. All of
+  them are read through `readEnv()` / `envIsSet()` in `core/env.cpp`; `scripts/check-env-policy.py` (ctest `env_policy`, with a
+  self-test of four mutations) fails on any other read of a `TESSERA_*` name and on a variable `docs/environment.md` does not
+  describe. **Its first run found** one stray `getenv("TESSERA_NO_XINITTHREADS")` in the GLX backend (now `envIsSet`, which keeps
+  "set to anything, even empty" semantics) and two undocumented variables (`TESSERA_QUIRKS`, `TESSERA_TEST_LOSE_ON_SWAP`, now
+  documented). Proved end to end: a consumer sets `TESSERA_BACKEND=bogus`; a normal build logs the unknown backend, a
+  `TESSERA_NO_ENV` build does not (mutation-checked by making `readEnv` ignore the switch: the test then fails). System variables
+  (`DISPLAY`) still apply.
 - [ ] **Loader defaults**: compile-time defaults for the library names/paths used for GL/EGL (for embedders that
   ship their own driver libraries, e.g. a vendored ANGLE), keeping the existing absolute-path-only rules (ADR 0015).
 - [ ] **Symbol prefix**: `TESSERA_SYMBOL_PREFIX` renames every exported `tessera*` symbol (done in the export
@@ -554,7 +568,7 @@ For a platform we do not ship (a BSD, a console, an embedded Linux, a vendor's G
 | 1 | 13.1 manifest + completeness test | everything else reads it | no | **done** |
 | 2 | 13.2 no leakage into the parent build, embed entry point | the part most likely to fail an embedder on day one | no | **done** (rest of 13.2: no-CMake recipe, unity, determinism) |
 | 3 | 13.6 `make-sdk.py` + SDK smoke job (Windows/Linux/macOS) | proves the archive builds with nothing else around | no | CI (**done locally**; CI jobs written, not run) |
-| 4 | 13.3 backend and feature switches, `TESSERA_NO_ENV`, loader defaults | the embedder's control over what ships | `tesseraGetBuildInfo` only | nothing |
+| 4 | 13.3 backend and feature switches, `TESSERA_NO_ENV`, loader defaults | the embedder's control over what ships | `tesseraGetBuildInfo` only | nothing (**backend switches, `TESSERA_NO_ENV`, `tesseraGetBuildInfo` done**; feature switches and loader defaults open) |
 | 5 | 13.3 symbol prefix + two-copies test | needed before anyone embeds next to another copy | no | nothing |
 | 6 | 13.4 requirements contract, RTTI decision, strict-warning job | turns "builds for me" into a stated promise | no | one owner decision |
 | 7 | 13.7 recipes | only the ones CI already builds | no | steps 1-5 |

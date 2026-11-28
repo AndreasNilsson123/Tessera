@@ -65,6 +65,56 @@ static_assert(sizeof(TesseraContextConfig) == 176 && offsetof(TesseraContextConf
                   offsetof(TesseraContextConfig, relaxFirst) == 144,
               "TesseraContextConfig layout (0.16.0 appended configIndex and relaxFirst)");
 
+static_assert(sizeof(TesseraBuildInfo) == 176 && offsetof(TesseraBuildInfo, backends) == 20 &&
+                  offsetof(TesseraBuildInfo, flags) == 24 && offsetof(TesseraBuildInfo, cxxStandard) == 28 &&
+                  offsetof(TesseraBuildInfo, compiler) == 32 && offsetof(TesseraBuildInfo, target) == 96 &&
+                  offsetof(TesseraBuildInfo, reserved) == 128,
+              "TesseraBuildInfo layout (0.17.0)");
+
+// tesseraGetBuildInfo describes whatever build of the library this test is linked against, so it checks what
+// is true of every build; which backends a particular configuration has is checked by tests/embed
+// (TESSERA_EXPECT_BACKENDS).
+static void testBuildInfo() {
+    TesseraBuildInfo info = tesseraDefaultBuildInfo();
+    CHECK(tesseraGetBuildInfo(&info) == TESSERA_SUCCESS);
+    CHECK(info.structSize == sizeof(TesseraBuildInfo));
+    CHECK(info.versionMajor == TESSERA_VERSION_MAJOR && info.versionMinor == TESSERA_VERSION_MINOR &&
+          info.versionPatch == TESSERA_VERSION_PATCH);
+    CHECK(info.abiVersion == TESSERA_ABI_VERSION);
+    constexpr uint32_t kAllBackends = TESSERA_BACKEND_WGL | TESSERA_BACKEND_GLX | TESSERA_BACKEND_EGL |
+                                      TESSERA_BACKEND_CGL | TESSERA_BACKEND_SOFTWARE;
+    CHECK((info.backends & ~kAllBackends) == 0);
+    CHECK(((info.backends & TESSERA_BACKEND_SOFTWARE) == 0) || (info.backends & TESSERA_BACKEND_EGL));
+    CHECK(info.cxxStandard >= 201703);
+    CHECK(info.compiler[0] != '\0' && std::strlen(info.compiler) < sizeof info.compiler);
+    CHECK(std::strchr(info.target, '-') != nullptr);
+    for (uint64_t r : info.reserved)
+        CHECK(r == 0);
+
+    CHECK(tesseraGetBuildInfo(nullptr) == TESSERA_ERROR_INVALID_ARGUMENT);
+    TesseraBuildInfo bad = tesseraDefaultBuildInfo();
+    bad.structSize = 0;
+    CHECK(tesseraGetBuildInfo(&bad) == TESSERA_ERROR_INVALID_ARGUMENT);
+
+    // A caller built against an older, shorter struct gets only what fits and nothing is written past it.
+    unsigned char guarded[sizeof(TesseraBuildInfo) + 16];
+    std::memset(guarded, 0xAB, sizeof guarded);
+    auto* shortInfo = reinterpret_cast<TesseraBuildInfo*>(guarded);
+    shortInfo->structSize = 24; // up to and including `backends`
+    CHECK(tesseraGetBuildInfo(shortInfo) == TESSERA_SUCCESS);
+    CHECK(shortInfo->structSize == 24);
+    CHECK(shortInfo->backends == info.backends);
+    CHECK(guarded[24] == 0xAB &&
+          guarded[sizeof(TesseraBuildInfo) + 8] == 0xAB); // untouched beyond structSize
+
+    // Works without tesseraInit (this test never calls it) and from another thread.
+    std::thread([&] {
+        TesseraBuildInfo other = tesseraDefaultBuildInfo();
+        CHECK(tesseraGetBuildInfo(&other) == TESSERA_SUCCESS);
+        CHECK(other.backends == info.backends);
+    }).join();
+}
+
 int main() {
     int32_t major = -1, minor = -1, patch = -1;
     tesseraGetVersion(&major, &minor, &patch);
@@ -82,6 +132,8 @@ int main() {
 
     // Last-error storage is thread-local: a fresh thread starts empty.
     std::thread([] { CHECK(tesseraGetLastErrorMessage()[0] == '\0'); }).join();
+
+    testBuildInfo(); // last: it makes calls that fail on purpose, which set the last-error message
 
     if (g_failures == 0)
         std::puts("test_abi: OK");
