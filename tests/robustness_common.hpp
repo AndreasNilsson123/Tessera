@@ -102,6 +102,34 @@ inline void deferredDestroy(const Hooks& h) {
         CHECK(h.foreignIntact());
 }
 
+// ---------------------------------------------------------------- concurrent creation
+
+// Four threads create, bind, swap and destroy at once; even and odd threads may use different configurations.
+inline void concurrentCreation(const TesseraContextConfig& even, const TesseraContextConfig& odd) {
+    std::atomic<int> failures{0};
+    std::vector<std::thread> threads;
+    for (int t = 0; t < 4; ++t)
+        threads.emplace_back([&, t] {
+            for (int i = 0; i < 15; ++i) {
+                TesseraContextConfig cfg = (t % 2) ? odd : even;
+                TesseraContext ctx = 0;
+                if (tesseraCreateContext(&cfg, &ctx) != TESSERA_SUCCESS) {
+                    ++failures;
+                    continue;
+                }
+                if (tesseraMakeCurrent(ctx) != TESSERA_SUCCESS)
+                    ++failures;
+                if (tesseraSwapBuffers(ctx) != TESSERA_SUCCESS)
+                    ++failures;
+                if (tesseraDestroyContext(ctx) != TESSERA_SUCCESS)
+                    ++failures;
+            }
+        });
+    for (auto& t : threads)
+        t.join();
+    CHECK(failures == 0);
+}
+
 // ---------------------------------------------------------------- reset notification
 
 inline void resetStatus(const Hooks& h) {

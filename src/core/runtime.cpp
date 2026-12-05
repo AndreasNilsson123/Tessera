@@ -175,6 +175,14 @@ void Runtime::leaveGroup(uint64_t group, TesseraHandle handle) {
         groups_.erase(it);
 }
 
+std::vector<TesseraHandle> Runtime::groupMembers(uint64_t group) {
+    std::lock_guard<std::mutex> lock(groupsMutex_);
+    const auto it = groups_.find(group);
+    if (it == groups_.end())
+        return {};
+    return {it->second.begin(), it->second.end()};
+}
+
 void Runtime::setContextLostCallback(TesseraContextLostCallback callback, void* userData) {
     std::lock_guard<std::mutex> lock(lostCallbackMutex_);
     lostCallback_ = callback;
@@ -992,22 +1000,13 @@ TesseraResult Runtime::recreateContextWithPolicy(TesseraContext handle, uint32_t
 
     // Find a surviving member of the old share group to join, so the group's objects are still there.
     TesseraHandle survivor = TESSERA_NULL_HANDLE;
-    {
-        std::vector<TesseraHandle> members;
-        {
-            std::lock_guard<std::mutex> lock(groupsMutex_);
-            const auto it = groups_.find(object->shareGroup);
-            if (it != groups_.end())
-                members.assign(it->second.begin(), it->second.end());
-        }
-        for (TesseraHandle member : members) {
-            if (member == handle)
-                continue;
-            const auto other = contexts_.get(member);
-            if (other && !other->lost.load()) {
-                survivor = member;
-                break;
-            }
+    for (TesseraHandle member : groupMembers(object->shareGroup)) {
+        if (member == handle)
+            continue;
+        const auto other = contexts_.get(member);
+        if (other && !other->lost.load()) {
+            survivor = member;
+            break;
         }
     }
     config.shareWith = survivor;
@@ -1104,13 +1103,7 @@ TesseraResult Runtime::shareGroupInfo(TesseraContext handle, TesseraShareGroupIn
     auto object = contexts_.get(handle);
     if (!object)
         return fail(TESSERA_ERROR_INVALID_HANDLE, "not a live context handle");
-    std::vector<TesseraHandle> members;
-    {
-        std::lock_guard<std::mutex> lock(groupsMutex_);
-        const auto it = groups_.find(object->shareGroup);
-        if (it != groups_.end())
-            members.assign(it->second.begin(), it->second.end());
-    }
+    const std::vector<TesseraHandle> members = groupMembers(object->shareGroup);
     out.groupId = object->shareGroup;
     out.members = static_cast<int32_t>(members.size());
     out.alive = 0;

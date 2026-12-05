@@ -114,6 +114,7 @@ class Runtime {
 
     void joinGroup(uint64_t group, TesseraHandle handle);
     void leaveGroup(uint64_t group, TesseraHandle handle);
+    std::vector<TesseraHandle> groupMembers(uint64_t group); // a copy, taken under groupsMutex_
     void markLost(TesseraContext handle, ContextObject& object, int32_t status, int32_t cause);
     /* Opportunistic polling (ADR 0018): asks a robust context, current on this thread, whether the driver
      * reset it. True = it was lost (and has been marked). */

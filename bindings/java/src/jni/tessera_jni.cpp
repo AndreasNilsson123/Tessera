@@ -133,6 +133,16 @@ TesseraContextConfig configFrom(const jint* v, TesseraContext share) {
     return c;
 }
 
+/* Reads a config array from Java; false (nothing read) if it is NULL or too short. */
+bool readConfig(JNIEnv* env, jintArray cfg, jlong share, TesseraContextConfig& out) {
+    if (!cfg || env->GetArrayLength(cfg) < kConfigInts)
+        return false;
+    jint v[kConfigInts];
+    env->GetIntArrayRegion(cfg, 0, kConfigInts, v);
+    out = configFrom(v, static_cast<TesseraContext>(share));
+    return true;
+}
+
 void infoToInts(const TesseraContextInfo& info, jint* v) {
     v[0] = static_cast<jint>(info.api);
     v[1] = info.versionMajor;
@@ -195,11 +205,11 @@ TESSERA_JNI(void, nVersion)(JNIEnv* env, jclass, jintArray out) {
 
 // cfg: api, major, minor, profile, flags, surface, fallback, red, green, blue, alpha, depth, stencil, samples
 TESSERA_JNI(jint, nCreateContext)(JNIEnv* env, jclass, jintArray cfg, jlong share, jlongArray out) {
-    if (!cfg || !out || env->GetArrayLength(cfg) < kConfigInts || env->GetArrayLength(out) < 1)
+    if (!out || env->GetArrayLength(out) < 1)
         return TESSERA_ERROR_INVALID_ARGUMENT;
-    jint v[kConfigInts];
-    env->GetIntArrayRegion(cfg, 0, kConfigInts, v);
-    const TesseraContextConfig c = configFrom(v, static_cast<TesseraContext>(share));
+    TesseraContextConfig c;
+    if (!readConfig(env, cfg, share, c))
+        return TESSERA_ERROR_INVALID_ARGUMENT;
     TesseraContext handle = TESSERA_NULL_HANDLE;
     const TesseraResult r = tesseraCreateContext(&c, &handle);
     const jlong result = static_cast<jlong>(handle);
@@ -209,11 +219,11 @@ TESSERA_JNI(jint, nCreateContext)(JNIEnv* env, jclass, jintArray cfg, jlong shar
 
 TESSERA_JNI(jint, nCreateContextForWindow)
 (JNIEnv* env, jclass, jintArray cfg, jlong share, jlong window, jint flags, jlongArray out) {
-    if (!cfg || !out || env->GetArrayLength(cfg) < kConfigInts || env->GetArrayLength(out) < 1)
+    if (!out || env->GetArrayLength(out) < 1)
         return TESSERA_ERROR_INVALID_ARGUMENT;
-    jint v[kConfigInts];
-    env->GetIntArrayRegion(cfg, 0, kConfigInts, v);
-    const TesseraContextConfig c = configFrom(v, static_cast<TesseraContext>(share));
+    TesseraContextConfig c;
+    if (!readConfig(env, cfg, share, c))
+        return TESSERA_ERROR_INVALID_ARGUMENT;
     TesseraContext handle = TESSERA_NULL_HANDLE;
     const TesseraResult r = tesseraCreateContextForWindow(&c, static_cast<uint64_t>(window),
                                                           static_cast<uint32_t>(flags), &handle);
@@ -225,11 +235,11 @@ TESSERA_JNI(jint, nCreateContextForWindow)
 TESSERA_JNI(jint, nCreateContextForNativeWindow)
 (JNIEnv* env, jclass, jintArray cfg, jlong share, jint kind, jlong window, jlong display, jint width,
  jint height, jint flags, jlongArray out) {
-    if (!cfg || !out || env->GetArrayLength(cfg) < kConfigInts || env->GetArrayLength(out) < 1)
+    if (!out || env->GetArrayLength(out) < 1)
         return TESSERA_ERROR_INVALID_ARGUMENT;
-    jint v[kConfigInts];
-    env->GetIntArrayRegion(cfg, 0, kConfigInts, v);
-    const TesseraContextConfig c = configFrom(v, static_cast<TesseraContext>(share));
+    TesseraContextConfig c;
+    if (!readConfig(env, cfg, share, c))
+        return TESSERA_ERROR_INVALID_ARGUMENT;
     TesseraNativeWindow w = tesseraDefaultNativeWindow();
     w.kind = static_cast<uint32_t>(kind);
     w.window = static_cast<uint64_t>(window);
@@ -265,20 +275,18 @@ TESSERA_JNI(jint, nNativeHandles)(JNIEnv* env, jclass, jlong ctx, jintArray kind
 }
 
 TESSERA_JNI(jint, nPrewarm)(JNIEnv* env, jclass, jintArray cfg, jint count) {
-    if (!cfg || env->GetArrayLength(cfg) < kConfigInts)
+    TesseraContextConfig c;
+    if (!readConfig(env, cfg, TESSERA_NULL_HANDLE, c))
         return TESSERA_ERROR_INVALID_ARGUMENT;
-    jint v[kConfigInts];
-    env->GetIntArrayRegion(cfg, 0, kConfigInts, v);
-    const TesseraContextConfig c = configFrom(v, TESSERA_NULL_HANDLE);
     return tesseraPrewarmContexts(&c, count);
 }
 
 TESSERA_JNI(jint, nPoolTopUp)(JNIEnv* env, jclass, jintArray cfg, jint target, jintArray created) {
-    if (!cfg || !created || env->GetArrayLength(cfg) < kConfigInts || env->GetArrayLength(created) < 1)
+    if (!created || env->GetArrayLength(created) < 1)
         return TESSERA_ERROR_INVALID_ARGUMENT;
-    jint v[kConfigInts];
-    env->GetIntArrayRegion(cfg, 0, kConfigInts, v);
-    const TesseraContextConfig c = configFrom(v, TESSERA_NULL_HANDLE);
+    TesseraContextConfig c;
+    if (!readConfig(env, cfg, TESSERA_NULL_HANDLE, c))
+        return TESSERA_ERROR_INVALID_ARGUMENT;
     int32_t made = 0;
     const TesseraResult r = tesseraPoolTopUp(&c, target, &made);
     const jint out = made;
@@ -287,11 +295,11 @@ TESSERA_JNI(jint, nPoolTopUp)(JNIEnv* env, jclass, jintArray cfg, jint target, j
 }
 
 TESSERA_JNI(jint, nPooledCountFor)(JNIEnv* env, jclass, jintArray cfg, jintArray count) {
-    if (!cfg || !count || env->GetArrayLength(cfg) < kConfigInts || env->GetArrayLength(count) < 1)
+    if (!count || env->GetArrayLength(count) < 1)
         return TESSERA_ERROR_INVALID_ARGUMENT;
-    jint v[kConfigInts];
-    env->GetIntArrayRegion(cfg, 0, kConfigInts, v);
-    const TesseraContextConfig c = configFrom(v, TESSERA_NULL_HANDLE);
+    TesseraContextConfig c;
+    if (!readConfig(env, cfg, TESSERA_NULL_HANDLE, c))
+        return TESSERA_ERROR_INVALID_ARGUMENT;
     int32_t n = 0;
     const TesseraResult r = tesseraGetPooledCount(&c, &n);
     const jint out = n;
@@ -309,12 +317,12 @@ TESSERA_JNI(jint, nPooledCount)(JNIEnv*, jclass) {
 
 // infoInts as nContextInfo; strings: vendor, renderer, version, backend, message, adapter
 TESSERA_JNI(jint, nProbe)(JNIEnv* env, jclass, jintArray cfg, jintArray infoInts, jobjectArray strings) {
-    if (!cfg || !infoInts || !strings || env->GetArrayLength(cfg) < kConfigInts ||
-        env->GetArrayLength(infoInts) < kInfoInts || env->GetArrayLength(strings) < 6)
+    if (!infoInts || !strings || env->GetArrayLength(infoInts) < kInfoInts ||
+        env->GetArrayLength(strings) < 6)
         return TESSERA_ERROR_INVALID_ARGUMENT;
-    jint v[kConfigInts];
-    env->GetIntArrayRegion(cfg, 0, kConfigInts, v);
-    const TesseraContextConfig c = configFrom(v, TESSERA_NULL_HANDLE);
+    TesseraContextConfig c;
+    if (!readConfig(env, cfg, TESSERA_NULL_HANDLE, c))
+        return TESSERA_ERROR_INVALID_ARGUMENT;
     TesseraProbeReport report = tesseraDefaultProbeReport();
     const TesseraResult r = tesseraProbe(&c, &report);
     if (r == TESSERA_ERROR_INVALID_ARGUMENT && report.backend[0] == '\0' && report.message[0] == '\0')
@@ -455,15 +463,15 @@ TESSERA_JNI(jint, nAdapter)(JNIEnv* env, jclass, jint index, jintArray ints, job
 TESSERA_JNI(jint, nEnumerateConfigs)
 (JNIEnv* env, jclass, jintArray cfg, jint capacity, jintArray ints, jlongArray ids, jobjectArray backend,
  jintArray count) {
-    if (!cfg || !count || !backend || env->GetArrayLength(cfg) < kConfigInts ||
-        env->GetArrayLength(count) < 1 || env->GetArrayLength(backend) < 1 || capacity < 0)
+    if (!count || !backend || env->GetArrayLength(count) < 1 || env->GetArrayLength(backend) < 1 ||
+        capacity < 0)
         return TESSERA_ERROR_INVALID_ARGUMENT;
     if (capacity > 0 &&
         (!ints || !ids || env->GetArrayLength(ints) < capacity * 12 || env->GetArrayLength(ids) < capacity))
         return TESSERA_ERROR_INVALID_ARGUMENT;
-    jint v[kConfigInts];
-    env->GetIntArrayRegion(cfg, 0, kConfigInts, v);
-    const TesseraContextConfig c = configFrom(v, TESSERA_NULL_HANDLE);
+    TesseraContextConfig c;
+    if (!readConfig(env, cfg, TESSERA_NULL_HANDLE, c))
+        return TESSERA_ERROR_INVALID_ARGUMENT;
     std::vector<TesseraConfigInfo> list(static_cast<std::size_t>(capacity > 0 ? capacity : 1),
                                         tesseraDefaultConfigInfo());
     int32_t total = 0;
@@ -502,12 +510,12 @@ TESSERA_JNI(jint, nEnumerateConfigs)
 
 TESSERA_JNI(jint, nChooseWindowFormat)
 (JNIEnv* env, jclass, jintArray cfg, jint kind, jintArray ints, jlongArray ids, jobjectArray backend) {
-    if (!cfg || !ints || !ids || !backend || env->GetArrayLength(cfg) < kConfigInts ||
-        env->GetArrayLength(ints) < 2 || env->GetArrayLength(ids) < 2 || env->GetArrayLength(backend) < 1)
+    if (!ints || !ids || !backend || env->GetArrayLength(ints) < 2 || env->GetArrayLength(ids) < 2 ||
+        env->GetArrayLength(backend) < 1)
         return TESSERA_ERROR_INVALID_ARGUMENT;
-    jint v[kConfigInts];
-    env->GetIntArrayRegion(cfg, 0, kConfigInts, v);
-    const TesseraContextConfig c = configFrom(v, TESSERA_NULL_HANDLE);
+    TesseraContextConfig c;
+    if (!readConfig(env, cfg, TESSERA_NULL_HANDLE, c))
+        return TESSERA_ERROR_INVALID_ARGUMENT;
     TesseraWindowFormat w = tesseraDefaultWindowFormat();
     const TesseraResult r = tesseraChooseWindowFormat(&c, static_cast<uint32_t>(kind), &w);
     if (r != TESSERA_SUCCESS)
@@ -610,11 +618,11 @@ TESSERA_JNI(jint, nLossCause)(JNIEnv* env, jclass, jlong ctx, jintArray out) {
 }
 
 TESSERA_JNI(jint, nCanShare)(JNIEnv* env, jclass, jintArray cfg, jlong parent, jintArray out) {
-    if (!cfg || !out || env->GetArrayLength(cfg) < kConfigInts || env->GetArrayLength(out) < 1)
+    if (!out || env->GetArrayLength(out) < 1)
         return TESSERA_ERROR_INVALID_ARGUMENT;
-    jint v[kConfigInts];
-    env->GetIntArrayRegion(cfg, 0, kConfigInts, v);
-    const TesseraContextConfig c = configFrom(v, TESSERA_NULL_HANDLE);
+    TesseraContextConfig c;
+    if (!readConfig(env, cfg, TESSERA_NULL_HANDLE, c))
+        return TESSERA_ERROR_INVALID_ARGUMENT;
     int32_t reason = TESSERA_SHARE_OK;
     const TesseraResult r = tesseraCanShare(&c, static_cast<TesseraContext>(parent), &reason);
     const jint rv = static_cast<jint>(reason);

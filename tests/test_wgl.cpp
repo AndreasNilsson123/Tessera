@@ -399,28 +399,7 @@ static void testSharing() {
 }
 
 static void testConcurrentCreation() {
-    std::atomic<int> failures{0};
-    std::vector<std::thread> threads;
-    for (int t = 0; t < 4; ++t)
-        threads.emplace_back([&] {
-            for (int i = 0; i < 15; ++i) {
-                TesseraContextConfig cfg = baseConfig();
-                TesseraContext ctx = 0;
-                if (tesseraCreateContext(&cfg, &ctx) != TESSERA_SUCCESS) {
-                    ++failures;
-                    continue;
-                }
-                if (tesseraMakeCurrent(ctx) != TESSERA_SUCCESS)
-                    ++failures;
-                if (tesseraSwapBuffers(ctx) != TESSERA_SUCCESS)
-                    ++failures;
-                if (tesseraDestroyContext(ctx) != TESSERA_SUCCESS)
-                    ++failures;
-            }
-        });
-    for (auto& t : threads)
-        t.join();
-    CHECK(failures == 0);
+    robust::concurrentCreation(baseConfig(), baseConfig());
 }
 
 static void testNoLeaks() {
