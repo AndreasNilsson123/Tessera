@@ -113,7 +113,13 @@ def main(argv):
     try:
         if args.compiler == "msvc":
             env = msvc_environment(args.arch)
-            cc = cxx = "cl"
+            cc = cxx = args.cxx or "cl"  # --cxx clang-cl: the same command lines, the same Windows SDK and C++ library
+            if not shutil.which(cxx, path=env.get(env_key(env, "PATH"))):
+                # Visual Studio ships clang-cl but its Developer Command Prompt does not put it on PATH.
+                llvm = os.path.join(env.get(env_key(env, "VCINSTALLDIR"), ""), "Tools", "Llvm", "x64", "bin")
+                env[env_key(env, "PATH")] = env.get(env_key(env, "PATH"), "") + os.pathsep + llvm
+            if not shutil.which(cxx, path=env[env_key(env, "PATH")]):
+                raise Skip("%s is not installed" % cxx)
         else:
             cxx = args.cxx or {"gcc": "g++", "clang": "clang++"}[args.compiler]
             cc = args.cc or {"gcc": "gcc", "clang": "clang"}[args.compiler]

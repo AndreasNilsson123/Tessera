@@ -12,7 +12,7 @@ Tessera is a guest in your process. What it promises, and how each promise is ch
 | Works next to GLFW (a window and context of its own, Tessera around it and in its windows) | `java_glfw` (Windows WGL; Linux GLX; Wayland/EGL checked by hand, see below) |
 | Works next to Java2D's OpenGL pipeline (AWT/Swing owning WGL/GLX contexts in the same JVM) | `java_awt_opengl` (Windows `WGLGraphicsConfig`, Linux `GLXGraphicsConfig`) |
 | A host context of the *other* windowing API (EGL while Tessera uses GLX, GLX while it uses EGL) is neither broken nor disturbed | `testForeignEglContext` in `test_glx`, `testForeignGlxContext` in `test_egl` |
-| Works while JavaFX renders | `java_javafx_d3d` and `java_javafx_sw` (Windows): three threads churn contexts for the whole FX run |
+| Works while JavaFX renders | `java_javafx_d3d` and `java_javafx_sw` (Windows), `es2` and `sw` (Linux), each also `_offscreen`, `_surfaceless` and `_shared`: three threads churn contexts for the whole FX run |
 
 ## Patterns
 
@@ -67,7 +67,8 @@ than `$DISPLAY`'s (one machine only: both resolve to the same server here).
 
 ## What is not covered
 
-- Windows `java_javafx_d3d`/`sw`, Linux `es2`/`sw` (Mesa D3D12 and llvmpipe) and a longer stress run are tested. Not run: JavaFX's
+- Windows `java_javafx_d3d`/`sw`, Linux `es2`/`sw` (Mesa D3D12 and llvmpipe) and a longer stress run are tested; the other three surface
+  modes ran on Windows and on Mesa D3D12, not yet on llvmpipe. Not run: JavaFX's
   OpenGL pipeline on a real hardware driver under Xorg, macOS (Metal/ES2), hybrid-GPU laptops, runs of hours.
 - Wayland only by hand (WSLg), not in CI; macOS, ANGLE, SDL and Qt have not been exercised. See `compat.md` for the full list of
   what has and has not been run.

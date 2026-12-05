@@ -46,7 +46,6 @@ constexpr int kWglStencilBits = 0x2023;
 constexpr int kWglTypeRgba = 0x202B;
 constexpr int kWglTypeRgbaFloat = 0x21A0;
 constexpr int kWglDrawToPbuffer = 0x202D;
-constexpr int kWglSampleBuffers = 0x2041;
 constexpr int kWglSamples = 0x2042;
 constexpr int kWglFramebufferSrgb = 0x20A9;
 

@@ -199,6 +199,10 @@ jobs:
           cmake --build --preset ci --parallel
       - name: Run the CGL test against OpenGL.framework
         run: ctest --test-dir build/ci -L gpu -V
+      - name: Universal (arm64 + x86_64) build from the recipe
+        run: |
+          ctest --test-dir build/ci -R recipe_clang_universal --output-on-failure | tee ctest.log
+          if grep -q "Skipped" ctest.log; then echo "the universal build was skipped" >&2; exit 1; fi
       - name: What the runner's OpenGL offers
         run: ./build/ci/tools/diag/tessera-diag || true
 
@@ -331,6 +335,11 @@ jobs:
         run: cmake --preset ci
       - name: x86 (built and run), x64 under /W4 /analyze
         run: ctest --test-dir build/ci -C Debug -R "recipe_msvc_x86|recipe_msvc_strict|recipe_msvc_no_rtti" --output-on-failure
+      - name: clang-cl (static, shared, /W4 /WX)
+        shell: bash
+        run: |
+          ctest --test-dir build/ci -C Debug -R recipe_clangcl --output-on-failure | tee ctest.log
+          if grep -q "Skipped" ctest.log; then echo "clang-cl is missing on this runner" >&2; exit 1; fi
       - name: ARM64 (built and linked; informational, the image may lack the ARM64 build tools)
         continue-on-error: true
         run: ctest --test-dir build/ci -C Debug -R "recipe_msvc_arm64" --output-on-failure -V

@@ -241,10 +241,17 @@ if(Python3_Interpreter_FOUND)
         tessera_add_recipe_test(recipe_msvc_x86 msvc ${_embed_default_backends} --arch x86)
         tessera_add_recipe_test(recipe_msvc_arm64 msvc ${_embed_default_backends} --arch arm64 --no-run)
         tessera_add_recipe_test(recipe_msvc_without_egl msvc ${_embed_native_only} --define TESSERA_WITH_EGL=0 --define TESSERA_NO_ENV)
+        # clang-cl takes MSVC's command lines; its /W4 is clang's warning set, which finds what cl's does not.
+        tessera_add_recipe_test(recipe_clangcl_static msvc ${_embed_default_backends} --cxx clang-cl)
+        tessera_add_recipe_test(recipe_clangcl_strict msvc ${_embed_default_backends} --cxx clang-cl --cxxflag=/W4 --cxxflag=/WX)
+        tessera_add_recipe_test(recipe_clangcl_shared msvc ${_embed_default_backends} --cxx clang-cl --kind shared)
     elseif(APPLE)
         tessera_add_recipe_test(recipe_clang_static clang ${_embed_default_backends})
         tessera_add_recipe_test(recipe_clang_unity clang ${_embed_default_backends} --unity)
         tessera_add_recipe_test(recipe_clang_shared clang ${_embed_default_backends} --kind shared)
+        # One library for Apple Silicon and Intel; the consumer runs the host's half.
+        tessera_add_recipe_test(recipe_clang_universal clang ${_embed_default_backends} --machine-flag=-arch
+            --machine-flag=arm64 --machine-flag=-arch --machine-flag=x86_64)
     else()
         tessera_add_recipe_test(recipe_gcc_strict gcc ${_embed_default_backends} ${_strict_gcc})
         tessera_add_recipe_test(recipe_clang_strict clang ${_embed_default_backends} ${_strict_clang})

@@ -83,7 +83,7 @@ no-CMake recipe), through the CMake entry points, the no-CMake recipe and the ar
 
 **Not done**: macOS and the BSDs have not run these entry points, the archive or the recipe (the normal build runs in CI on macOS);
 the CI jobs that were added for this (`sdk-smoke`, the recipe and strict jobs, the cross-compile jobs) are described in
-ROADMAP.md (in the repository) with what each has and has not shown; MinGW-w64, clang-cl, FreeBSD and the Android NDK are untested; the
+ROADMAP.md (in the repository) with what each has and has not shown; MinGW-w64, FreeBSD and the Android NDK are untested; the
 window code of the backends is not removable by `TESSERA_WITH_WINDOW_ATTACH=0` (it only makes the entry points refuse); the Java FFM binding
 needs the C API re-exported from an application's own library (the JNI binding does not); Meson and Bazel snippets are not provided
 (the recipe's `--json` gives their input, and nobody has asked).
@@ -298,7 +298,8 @@ to work, nothing was tried. Nothing moves up without a recorded run.
 | Linux aarch64 | gcc 11.4 cross | builds | the recipe, built and linked |
 | Linux x86 (32-bit) | gcc | builds in CI only | `recipe_gcc_m32` is skipped on a machine without 32-bit C++ libraries; CI installs them |
 | macOS (Apple clang) | | CI only | the normal build and the tests that need no driver; not the recipe, the archive or the switches |
-| FreeBSD, MinGW-w64, clang-cl, Android NDK | | untested | |
+| Windows x64 | clang-cl 16.0.5 | tested | the recipe (`--compiler msvc --cxx clang-cl`): static, shared and `/W4 /WX`, the consumer run; no GL context was made |
+| FreeBSD, MinGW-w64, Android NDK | | untested | |
 
 ## What each switch costs
 

@@ -36,6 +36,10 @@ import java.util.concurrent.atomic.AtomicLong;
  * ({@code -Dprism.order=d3d} and {@code -Dprism.order=es2}, the latter being JavaFX's own WGL/GLX context) to cover both a
  * GL and a non-GL host. Exit code 0 = everything held.
  *
+ * <p>{@code -Dfxtest.surface=hidden|offscreen|surfaceless|shared} picks what Tessera's contexts are (the coexistence matrix of
+ * ROADMAP 10.4): a hidden window (default), a pbuffer, no drawable (WGL keeps a 1x1 window of its own), or a share group
+ * across the render and churn threads. The granted surface and the sharing are checked, so a run cannot pass as another mode.
+ *
  * <p>Opens a small real window for a couple of seconds.
  */
 public final class FxCoexistence {
@@ -56,16 +60,50 @@ public final class FxCoexistence {
         System.err.println("PROBLEM: " + text);
     }
 
-    private static ContextConfig renderConfig() {
-        return ContextConfig.builder().profile(ContextConfig.Profile.CORE).version(3, 3).build();
+    private static final String MODE = System.getProperty("fxtest.surface", "hidden");
+    private static final ContextConfig.Surface SURFACE = surfaceOf(MODE);
+    // "shared" only: the context every other one shares with, and a texture made in it that they must all see.
+    private static Context shareRoot;
+    private static int sharedTexture;
+
+    private static ContextConfig.Surface surfaceOf(String mode) {
+        switch (mode) {
+            case "hidden":
+            case "shared":
+                return ContextConfig.Surface.HIDDEN_WINDOW;
+            case "offscreen":
+                return ContextConfig.Surface.PBUFFER;
+            case "surfaceless":
+                return ContextConfig.Surface.NONE;
+            default:
+                throw new IllegalArgumentException("fxtest.surface=" + mode);
+        }
+    }
+
+    private static ContextConfig.Builder config() {
+        final ContextConfig.Builder builder = ContextConfig.builder().version(3, 3).surface(SURFACE);
+        if (shareRoot != null) {
+            builder.shareWith(shareRoot);
+        }
+        return builder;
     }
 
     private static Context createRenderContext() {
         try {
-            return Context.create(renderConfig());
+            return Context.create(config().profile(ContextConfig.Profile.CORE).build());
         } catch (TesseraException e) {
-            return Context.create(ContextConfig.builder().version(3, 3).fallback(ContextConfig.Fallback.BEST_EFFORT).build());
+            return Context.create(config().fallback(ContextConfig.Fallback.BEST_EFFORT).build());
         }
+    }
+
+    private static void createShareRoot() {
+        shareRoot = createRenderContext();
+        shareRoot.makeCurrent();
+        TesseraGL.createCapabilities();
+        sharedTexture = GL11C.glGenTextures();
+        GL11C.glBindTexture(GL11C.GL_TEXTURE_2D, sharedTexture);
+        GL11C.glFinish();
+        Context.releaseCurrent();
     }
 
     /** The render thread: LWJGL draws a changing colour with a shader into an FBO, we read it back and check it. */
@@ -73,6 +111,12 @@ public final class FxCoexistence {
         try (Context ctx = createRenderContext()) {
             ctx.makeCurrent();
             TesseraGL.createCapabilities();
+            if (ctx.info().surface() != SURFACE) {
+                problem("asked for a " + SURFACE + " surface, got " + ctx.info().surface());
+            }
+            if (shareRoot != null && (ctx.shareGroup().id() != shareRoot.shareGroup().id() || !GL11C.glIsTexture(sharedTexture))) {
+                problem("the render context does not see the share group's texture");
+            }
 
             final int fbo = GL30C.glGenFramebuffers();
             final int rbo = GL30C.glGenRenderbuffers();
@@ -154,7 +198,7 @@ public final class FxCoexistence {
     private static void churn(AtomicBoolean running) {
         try {
             while (running.get()) {
-                try (Context c = Context.create(ContextConfig.builder().fallback(ContextConfig.Fallback.BEST_EFFORT).build())) {
+                try (Context c = Context.create(config().fallback(ContextConfig.Fallback.BEST_EFFORT).build())) {
                     c.makeCurrent();
                     c.swapBuffers();
                     Context.releaseCurrent();
@@ -170,7 +214,7 @@ public final class FxCoexistence {
     public static void main(String[] args) throws Exception {
         Thread.setDefaultUncaughtExceptionHandler((thread, error) -> problem("uncaught on " + thread.getName() + ": " + error));
         final String pipeline = System.getProperty("prism.order", "(default)");
-        System.out.println("FxCoexistence: JavaFX pipeline order " + pipeline + ", Tessera binding " + io.github.andreasnilsson123.tessera.Tessera.binding()
+        System.out.println("FxCoexistence: surface mode " + MODE + ", JavaFX pipeline order " + pipeline + ", Tessera binding " + io.github.andreasnilsson123.tessera.Tessera.binding()
                 + ", Java " + Runtime.version());
 
         final CountDownLatch shown = new CountDownLatch(1);
@@ -203,6 +247,10 @@ public final class FxCoexistence {
             System.exit(0);
         }
 
+        if (MODE.equals("shared")) {
+            createShareRoot();
+        }
+
         final AtomicBoolean running = new AtomicBoolean(true);
         final List<Thread> threads = new ArrayList<>();
         final Thread render = new Thread(() -> renderLoop(image), "tessera-render");
@@ -220,6 +268,9 @@ public final class FxCoexistence {
             t.join();
         }
         final double seconds = (System.nanoTime() - start) / 1e9;
+        if (shareRoot != null) {
+            shareRoot.close();
+        }
 
         final CountDownLatch closed = new CountDownLatch(1);
         Platform.runLater(() -> {

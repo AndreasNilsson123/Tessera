@@ -17,7 +17,8 @@ printed lines, or `--json` for the same thing as data, and port them. Python 3.8
   --cxxflag    one more compiler flag for every translation unit (-fno-rtti, /GR-, -Wall, ...), written --cxxflag=-fno-rtti: the = is
                what keeps a flag that starts with "-" from being taken for an option of this script.
   --cxx, --ar  the C++ compiler driver and the archiver to use instead of g++/clang++ and ar: a cross compiler such as
-               aarch64-linux-gnu-g++ with aarch64-linux-gnu-ar (the target is then the compiler's; pass --target linux).
+               aarch64-linux-gnu-g++ with aarch64-linux-gnu-ar (the target is then the compiler's; pass --target linux), or
+               clang-cl with --compiler msvc.
   --unity      one generated translation unit per component (core, wgl, glx, egl, cross_api, cgl) instead of one per file.
   --run        execute the commands (MSVC: from a Developer Command Prompt, or after vcvars64.bat) and leave the library in --out.
   --json       print the plan as JSON: every command as an argument list, plus what a program that uses the library needs.
@@ -118,7 +119,7 @@ def plan(root, compiler, target, kind, unity, defines_list, out_dir, cxxflags=()
     if compiler == "msvc" and target != "windows":
         raise RecipeError("MSVC builds for Windows only")
     if target == "windows" and compiler != "msvc":
-        raise RecipeError("on Windows this script supports MSVC (cl) only; MinGW and clang-cl are listed in ROADMAP 13.4")
+        raise RecipeError("on Windows this script supports MSVC's command lines only (--cxx clang-cl works with them); MinGW is listed in ROADMAP 13.4")
     defines = parse_defines(defines_list)
     manifest = load_manifest(root)
     comps = components_for(manifest, target, defines)

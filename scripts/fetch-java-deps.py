@@ -16,6 +16,8 @@ import hashlib
 import os
 import platform
 import sys
+import time
+import urllib.error
 import urllib.request
 
 LWJGL_VERSION = "3.3.4"
@@ -48,9 +50,17 @@ def artifacts(want_lwjgl, want_javafx):
     return out
 
 
-def fetch(url, timeout=60):
-    with urllib.request.urlopen(url, timeout=timeout) as response:  # https only: REPO is https
-        return response.read()
+def fetch(url, timeout=60, waits=(10, 30, 90)):
+    for wait in waits + (None,):
+        try:
+            with urllib.request.urlopen(url, timeout=timeout) as response:  # https only: REPO is https
+                return response.read()
+        except urllib.error.HTTPError as e:
+            # Maven Central rate-limits shared CI runners (429). Anything else the server means is final.
+            if wait is None or (e.code != 429 and e.code < 500):
+                raise
+            print(f"HTTP {e.code}, retrying in {wait} s: {url}", file=sys.stderr)
+            time.sleep(wait)
 
 
 def main():

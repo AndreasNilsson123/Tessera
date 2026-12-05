@@ -335,6 +335,18 @@ if(TARGET tessera_java_lwjgl AND TESSERA_JAVAFX_JARS)
             if(NOT _pipeline STREQUAL "sw")
                 set_tests_properties(java_javafx_${_pipeline} PROPERTIES FAIL_REGULAR_EXPRESSION "Fallback to Prism SW pipeline")
             endif()
+            # The rest of the coexistence matrix (ROADMAP 10.4): the same run with Tessera's contexts in the other surface modes
+            # (the test above is the hidden-window one).
+            foreach(_surface offscreen surfaceless shared)
+                set(_name java_javafx_${_pipeline}_${_surface})
+                tessera_java_test(${_name} io.github.andreasnilsson123.tessera.javafx.FxCoexistence BINDING jni NATIVE_LIB
+                    CLASSPATH ${_fx_cp} MODULE_PATH ${TESSERA_JAVAFX_JARS}
+                    JVM_OPTIONS -Dprism.order=${_pipeline} -Dprism.verbose=true -Dfxtest.surface=${_surface} ${_fx_extra} ${_native_access})
+                set_tests_properties(${_name} PROPERTIES LABELS "gpu;java;javafx" TIMEOUT 120)
+                if(NOT _pipeline STREQUAL "sw")
+                    set_tests_properties(${_name} PROPERTIES FAIL_REGULAR_EXPRESSION "Fallback to Prism SW pipeline")
+                endif()
+            endforeach()
         endforeach()
         # The same test for minutes instead of seconds on the pipeline that shares a GL API with Tessera (Direct3D on Windows is the
         # non-GL control): -DTESSERA_JAVA_STRESS=ON adds it, label `stress`. ~4 frames per 100 ms: 6000 frames is about 2.5 minutes.

@@ -128,7 +128,9 @@ Everything here was implemented-but-untested, deliberately skipped, or needs som
 - [~] API reference: `tessera.h` is the C reference (documented in place); Javadoc is generated into the release (`-javadoc.jar`). The C header's comments are Doxygen-style and `doxygen docs/Doxyfile` builds an HTML reference with warnings as errors (verified locally; a CI lint step and a release asset `tessera-<v>-c-api-docs.zip` exist but the release workflow has not run).
 - [~] Coverage-guided fuzzing: libFuzzer targets for the C API (`fuzz_api`) and the version parser (`fuzz_glversion`), `fuzz` preset, CI job (1 min) and nightly (10 min); 15.9 M inputs locally, no findings (one harness bug fixed). Not done: fuzzing the JNI glue and Java layer, an independent security review.
 - [~] Soak: `nightly.yml` runs 30 min on Linux and 15 min on Windows (software GL) plus the fault sweeps. The 24 h run on real hardware and X resource / Mach port tracking are not done.
-- [ ] Coexistence matrix filled in: JavaFX {d3d, es2, sw, metal} x OS x Tessera {hidden, offscreen, surfaceless, shared}. Only d3d and sw on Windows are done.
+- [~] Coexistence matrix filled in: JavaFX {d3d, es2, sw, metal} x OS x Tessera {hidden, offscreen, surfaceless, shared}. Done locally (5 Dec 2026): all four
+  surface modes with d3d and sw on Windows (NVIDIA/WGL) and with es2 and sw on Linux (WSLg Mesa), JNI binding; the run checks the granted surface and, for
+  `shared`, that a texture of the group is visible. **Not done:** metal and anything on macOS, the FFM binding, a real Xorg hardware driver, CI (first run pending).
 
 ### 10.5 Decisions only the project owner can make (these gate the 1.0 freeze)
 
@@ -485,8 +487,9 @@ Today the platform decides; the embedder should.
   supported and not tried. Compilers that have run here: MSVC 19.38, gcc 11.4 and clang 14 (Linux); gcc 13, clang 18 and Apple clang only in CI.
 - [~] **Compile-only CI for targets we cannot run**: done here with the recipe: Windows **x86** (built, and *run* under 64-bit Windows: `windows-x86`), Windows
   **ARM64** (built and linked), Linux **aarch64** (gcc cross, built and linked). `ci.yml` has `cross-linux` (aarch64, 32-bit x86 with `g++-multilib`, strict sets;
-  fails rather than skips) and `cross-windows` (x86 run, ARM64 informational). **Not done:** macOS universal, MinGW-w64 (the one here is GCC 6.3, which cannot
-  do C++17), clang-cl, a FreeBSD build and an Android NDK build for the EGL path; the 32-bit Linux row has not been built anywhere yet (see the CI result below).
+  fails rather than skips) and `cross-windows` (x86 run, ARM64 informational). **clang-cl** (16.0.5) builds through the recipe's MSVC command lines, static, shared and under `/W4 /WX` (which found an
+  unused constant), and its consumer runs. A **macOS universal** recipe test exists and has not run yet. **Not done:** MinGW-w64 (the one here is GCC 6.3, which cannot
+  do C++17), a FreeBSD build and an Android NDK build for the EGL path; 32-bit Linux built and passed in CI (5 Dec 2026, `recipe_gcc_m32`).
 - [x] **A support table with three words, not one** (docs/sdk.md "Targets, in three words"): *tested* (a recorded run), *builds* (compiled and linked,
   never run), *untested*. Today: Windows x64 and Linux x64 tested; Windows x86 tested as far as the consumer runs (no context made); Windows ARM64 and Linux
   aarch64 builds; macOS CI-only; FreeBSD, MinGW-w64, clang-cl and Android untested. Nothing moves up without a recorded run.
@@ -596,7 +599,7 @@ For a platform we do not ship (a BSD, a console, an embedded Linux, a vendor's G
 | 6 | 13.4 requirements contract, RTTI decision, strict-warning job | turns "builds for me" into a stated promise | no | (**done**; decisions implemented as recommended) |
 | 7 | 13.7 recipes | only the ones CI already builds | no | (**done**) |
 | 8 | 13.5 porting guide, conformance suite, extra-backend hook | the part that enables new platforms; largest effort | no | (**done** with a template backend; a real second platform would prove it further) |
-| 9 | 13.4 cross-compile jobs (ARM64, 32-bit, MinGW, BSD, Android) | "builds" rows; cheap once the recipe exists | no | **partly done**: x86, ARM64 (Windows), aarch64 (Linux); 32-bit Linux in CI; MinGW, BSD, Android open |
+| 9 | 13.4 cross-compile jobs (ARM64, 32-bit, MinGW, BSD, Android) | "builds" rows; cheap once the recipe exists | no | **partly done**: x86, ARM64 (Windows), aarch64 (Linux); 32-bit Linux in CI; clang-cl (Windows); macOS universal awaits its first CI run; MinGW, BSD, Android open |
 
 ---
 
