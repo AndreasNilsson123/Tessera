@@ -600,50 +600,25 @@ TesseraResult Runtime::prewarm(const TesseraContextConfig& config, int32_t count
 #endif // TESSERA_WITH_POOL
 
 TesseraResult Runtime::probe(const TesseraContextConfig& config, TesseraProbeReport& report) {
-    report.result = TESSERA_SUCCESS;
     traceBegin();
-    if (!contexts_.isOpen()) {
-        report.result = fail(TESSERA_ERROR_NOT_INITIALIZED, "tesseraInit has not been called");
-        std::snprintf(report.message, sizeof report.message, "%s", tesseraGetLastErrorMessage());
-        return report.result;
-    }
-    if (config.shareWith != TESSERA_NULL_HANDLE) {
-        report.result = fail(TESSERA_ERROR_INVALID_ARGUMENT, "a probe cannot share objects with a context");
-        std::snprintf(report.message, sizeof report.message, "%s", tesseraGetLastErrorMessage());
-        return report.result;
-    }
-    std::vector<std::shared_ptr<Backend>> backends;
-    {
-        std::lock_guard<std::mutex> lock(lifecycle_);
-        backends = backends_;
-    }
-    TesseraResult result = TESSERA_ERROR_UNSUPPORTED;
+    auto finish = [&report](TesseraResult r) {
+        report.result = r;
+        std::snprintf(report.message, sizeof report.message, "%s",
+                      r == TESSERA_SUCCESS ? "" : tesseraGetLastErrorMessage());
+        return r;
+    };
+    if (!contexts_.isOpen())
+        return finish(fail(TESSERA_ERROR_NOT_INITIALIZED, "tesseraInit has not been called"));
+    if (config.shareWith != TESSERA_NULL_HANDLE)
+        return finish(fail(TESSERA_ERROR_INVALID_ARGUMENT, "a probe cannot share objects with a context"));
+    // The creation of tesseraCreateContext, noting which backend was asked last.
+    const auto attempt = [&](Backend& backend, const std::shared_ptr<ContextObject>& share,
+                             std::shared_ptr<ContextObject>& created) {
+        std::snprintf(report.backend, sizeof report.backend, "%s", backend.name());
+        return backend.createContext(config, share, created);
+    };
     std::shared_ptr<ContextObject> created;
-    const bool adapter = namesAGpu(config);
-    std::string rejection;
-    for (const auto& backend : backends) {
-        if (adapter && !backend->supportsAdapterSelection(config))
-            continue;
-        std::snprintf(report.backend, sizeof report.backend, "%s", backend->name());
-        traceBackend(backend->name());
-        created.reset();
-        result = backend->createContext(config, nullptr, created);
-        if (result == TESSERA_SUCCESS && created &&
-            softwareRejected(config, backend->name(), *created, rejection)) {
-            traceAdd(TESSERA_ATTEMPT_BACKEND, TESSERA_ERROR_NO_MATCHING_CONFIG, 0, 0, 0, 0, rejection);
-            created.reset();
-            result = TESSERA_ERROR_NO_MATCHING_CONFIG;
-            continue;
-        }
-        if (result != TESSERA_SUCCESS)
-            traceAdd(TESSERA_ATTEMPT_BACKEND, result, 0, 0, 0, 0, tesseraGetLastErrorMessage());
-        if (result != TESSERA_ERROR_UNSUPPORTED)
-            break;
-    }
-    if (!rejection.empty() && result != TESSERA_SUCCESS)
-        result = fail(TESSERA_ERROR_NO_MATCHING_CONFIG, rejection);
-    if (result == TESSERA_SUCCESS && !created)
-        result = fail(TESSERA_ERROR_UNKNOWN, "backend reported success without a context");
+    TesseraResult result = createNative(config, nullptr, attempt, created);
     if (result == TESSERA_SUCCESS) {
         TesseraContextInfo info;
         std::memset(&info, 0, sizeof info);
@@ -655,16 +630,8 @@ TesseraResult Runtime::probe(const TesseraContextConfig& config, TesseraProbeRep
         }
     }
     created.reset(); // native teardown happens here, on this thread, while nothing of ours is current
-    report.result = result;
     report.attemptCount = static_cast<int32_t>(traceCopy(report.attempts, TESSERA_PROBE_ATTEMPTS));
-    if (result == TESSERA_SUCCESS)
-        report.message[0] = '\0';
-    else if (backends.empty())
-        std::snprintf(report.message, sizeof report.message, "%s",
-                      "no OpenGL backend is available in this build/platform");
-    else
-        std::snprintf(report.message, sizeof report.message, "%s", tesseraGetLastErrorMessage());
-    return result;
+    return finish(result);
 }
 
 TesseraResult Runtime::getNativeHandles(TesseraContext handle, TesseraNativeHandles& out) {

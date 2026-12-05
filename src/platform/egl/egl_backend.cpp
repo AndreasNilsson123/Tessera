@@ -35,11 +35,6 @@
 namespace tessera::egl {
 namespace {
 
-bool envSet(const char* name) {
-    std::string ignore;
-    return readEnv(name, ignore);
-}
-
 std::string eglErrorText(const char* what, EGLint code) {
     const char* name = "unknown error";
     switch (code) {
@@ -187,7 +182,7 @@ void* x11Display(std::string& error, const std::string& serverName = std::string
     }
     void* const* lock_ = static_cast<void* const*>(x11.symbol("_Xglobal_lock"));
     const bool hostDidIt = lock_ && *lock_ != nullptr;
-    if (initThreads && !hostDidIt && !envSet("TESSERA_NO_XINITTHREADS"))
+    if (initThreads && !hostDidIt && !envIsSet("TESSERA_NO_XINITTHREADS"))
         initThreads();
     display = open(serverName.empty() ? nullptr : serverName.c_str());
     if (!display)

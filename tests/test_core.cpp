@@ -1320,6 +1320,14 @@ static void testRecreatePolicies() {
     TesseraContext a2 = 0;
     EXPECT(tesseraCreateContext(&shared, &a2), TESSERA_SUCCESS);
 
+    // A GPU no backend can name: the report says why, not whatever the thread's last error happened to be.
+    TesseraContextConfig nobody = cfg;
+    std::snprintf(nobody.adapter, sizeof nobody.adapter, "other:1");
+    EXPECT(tesseraMakeCurrent(~static_cast<TesseraContext>(0)), TESSERA_ERROR_INVALID_HANDLE);
+    TesseraProbeReport report = tesseraDefaultProbeReport();
+    EXPECT(tesseraProbe(&nobody, &report), TESSERA_ERROR_UNSUPPORTED);
+    CHECK(std::strstr(report.message, "GPU request") != nullptr);
+
     uint32_t flags = 0;
     TesseraContext n = 0;
     EXPECT(tesseraRecreateContextWithPolicy(a, 99, &n, &flags), TESSERA_ERROR_INVALID_ARGUMENT);

@@ -5,7 +5,7 @@ A native OpenGL / OpenGL ES **context creation** library for applications that s
 window, a display connection or the thread's current context that it did not create. Stable C ABI, C++17 core, Java bindings
 (JNI for Java 11+, `java.lang.foreign` for Java 22+), an LWJGL adapter.
 
-**Status: pre-1.0 (0.12).** Built and tested on Windows (WGL, NVIDIA), Linux (GLX and EGL on Mesa, software and D3D12, X11 and Wayland) and macOS (CGL, on GitHub's hosted VM with Apple's software renderer), with CI on all three. **Not tried:** other GPU vendors (AMD, Intel), a real Mac with a GPU, a real Xorg/Wayland desktop session, a second GPU. `ROADMAP.md` lists exactly what is and is not verified; `docs/compat.md` is the matrix; the ABI may change between minor versions until 1.0 (`docs/abi-policy.md`, `docs/freeze.md`).
+**Status: pre-1.0 (0.18).** Built and tested on Windows (WGL, NVIDIA), Linux (GLX and EGL on Mesa, software and D3D12, X11 and Wayland) and macOS (CGL, on GitHub's hosted VM with Apple's software renderer), with CI on all three. **Not tried:** other GPU vendors (AMD, Intel), a real Mac with a GPU, a real Xorg/Wayland desktop session, a second GPU. `ROADMAP.md` lists exactly what is and is not verified; `docs/compat.md` is the matrix; the ABI may change between minor versions until 1.0 (`docs/abi-policy.md`, `docs/freeze.md`).
 
 ## What it does
 
