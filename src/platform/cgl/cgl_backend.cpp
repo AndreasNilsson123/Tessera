@@ -366,23 +366,24 @@ PixelFormatInfo describePixelFormat(const CglApi& api, CGLPixelFormatObj pf) {
     return p;
 }
 
-/* Requires the context to be current on the calling thread. */
-bool queryInfo(const CglApi& api, const PixelFormatInfo& p, TesseraContextInfo& info) {
-    GlQueryFns gl;
-    gl.getString = reinterpret_cast<decltype(gl.getString)>(api.lib.symbol("glGetString"));
-    gl.getIntegerv = reinterpret_cast<decltype(gl.getIntegerv)>(api.lib.symbol("glGetIntegerv"));
-    gl.getError = reinterpret_cast<decltype(gl.getError)>(api.lib.symbol("glGetError"));
-    if (!queryContextInfo(gl, info))
-        return false;
-
-    // CGL's colour size may or may not include the alpha channel; if removing alpha leaves a whole number of
-    // >=5-bit RGB channels, it did. (UNVERIFIED on real hardware; only affects the reported per-channel bit
-    // counts.)
+/* CGL's colour size may or may not include the alpha channel; if removing alpha leaves a whole number of
+ * >=5-bit RGB channels, it did. (UNVERIFIED on real hardware; only affects the reported per-channel bit
+ * counts.) */
+int bitsPerColorChannel(const PixelFormatInfo& p) {
     int rgb = p.colorSize;
     if (p.alphaSize > 0 && p.colorSize > p.alphaSize && (p.colorSize - p.alphaSize) % 3 == 0 &&
         (p.colorSize - p.alphaSize) >= 15)
         rgb = p.colorSize - p.alphaSize;
-    info.redBits = info.greenBits = info.blueBits = rgb / 3;
+    return rgb / 3;
+}
+
+/* Requires the context to be current on the calling thread. */
+bool queryInfo(const CglApi& api, const PixelFormatInfo& p, TesseraContextInfo& info) {
+    const GlQueryFns gl = loadGlQueryFns([&api](const char* n) { return api.lib.symbol(n); });
+    if (!queryContextInfo(gl, info))
+        return false;
+
+    info.redBits = info.greenBits = info.blueBits = bitsPerColorChannel(p);
     info.alphaBits = p.alphaSize;
     info.depthBits = p.depthSize;
     info.stencilBits = p.stencilSize;
@@ -474,11 +475,7 @@ class CglBackend final : public Backend {
         listCglFormats(*apiPtr, c, plan, wantedRenderer, 0, false, found, lastError);
         for (const CglFormat& f : found) {
             TesseraConfigInfo info = tesseraDefaultConfigInfo();
-            int rgb = f.info.colorSize;
-            if (f.info.alphaSize > 0 && f.info.colorSize > f.info.alphaSize &&
-                (f.info.colorSize - f.info.alphaSize) % 3 == 0 && (f.info.colorSize - f.info.alphaSize) >= 15)
-                rgb = f.info.colorSize - f.info.alphaSize;
-            info.redBits = info.greenBits = info.blueBits = rgb / 3;
+            info.redBits = info.greenBits = info.blueBits = bitsPerColorChannel(f.info);
             info.alphaBits = f.info.alphaSize;
             info.depthBits = f.info.depthSize;
             info.stencilBits = f.info.stencilSize;
@@ -505,12 +502,8 @@ class CglBackend final : public Backend {
         const CglApi& api = *apiPtr;
 
         std::shared_ptr<CglContext> parent;
-        if (shareWith) {
-            parent = contextCast<CglContext>(shareWith);
-            if (!parent)
-                return fail(TESSERA_ERROR_UNSUPPORTED,
-                            "cannot share objects with a context from another backend");
-        }
+        if (TesseraResult r = shareParent(shareWith, parent); r != TESSERA_SUCCESS)
+            return r;
 
         // An explicit renderer: honoured through the pixel format, which offers this renderer or nothing.
         // Allowing offline renderers (below) can wake a discrete GPU; asking for one by id is the caller's
@@ -597,14 +590,8 @@ class CglBackend final : public Backend {
         if (!ok)
             return fail(TESSERA_ERROR_PLATFORM, "could not query the new context (glGetString failed)");
 
-        // Never negotiable, whatever the fallback policy: API, minimum version, profile.
-        if (const char* why = hardRequirementViolation(c, ctx->info))
-            return fail(TESSERA_ERROR_NO_MATCHING_CONFIG, why);
-
-        // Strict mode promises exactly what was asked for: verify the parts the driver may have loosened.
-        if (strict && !contextSatisfies(c, ctx->info))
-            return fail(TESSERA_ERROR_NO_MATCHING_CONFIG,
-                        "the created context does not satisfy the strict request");
+        if (TesseraResult r = verifyContext(c, ctx->info); r != TESSERA_SUCCESS)
+            return r;
 
         // CGLChoosePixelFormat treats the sample count as a wish and hands back the closest format instead of
         // failing, so the ladder above never sees a relaxation; what was granted is only known from the

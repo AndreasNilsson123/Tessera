@@ -142,20 +142,8 @@ class WglShared {
                 identity.renderer = text(0x1F01); // GL_RENDERER
                 identity.version = text(0x1F02);  // GL_VERSION
             }
-            const char* list = nullptr;
             if (fn.getExtensionsString)
-                list = fn.getExtensionsString(window.dc);
-            if (list) {
-                const char* p = list;
-                while (*p) {
-                    const char* e = p;
-                    while (*e && *e != ' ')
-                        ++e;
-                    if (e > p)
-                        exts_.emplace_back(p, static_cast<std::size_t>(e - p));
-                    p = *e ? e + 1 : e;
-                }
-            }
+                exts_ = splitWords(fn.getExtensionsString(window.dc));
             ok = true;
         } while (false);
 
@@ -603,10 +591,7 @@ TesseraResult createNativeContext(WglShared& sh, HDC dc, const TesseraContextCon
 bool queryInfo(const WglShared& sh, HDC dc, int pf, const TesseraContextConfig& c, bool pbuffer,
                TesseraContextInfo& info) {
     const WglApi& api = *sh.api;
-    GlQueryFns gl;
-    gl.getString = reinterpret_cast<decltype(gl.getString)>(api.lib.symbol("glGetString"));
-    gl.getIntegerv = reinterpret_cast<decltype(gl.getIntegerv)>(api.lib.symbol("glGetIntegerv"));
-    gl.getError = reinterpret_cast<decltype(gl.getError)>(api.lib.symbol("glGetError"));
+    const GlQueryFns gl = loadGlQueryFns([&api](const char* n) { return api.lib.symbol(n); });
     if (!queryContextInfo(gl, info))
         return false;
 
@@ -728,26 +713,8 @@ class WglBackend final : public Backend {
         if (TesseraResult r = rankedForRequest(c, ranked, why); r != TESSERA_SUCCESS)
             return r == TESSERA_ERROR_NO_MATCHING_CONFIG ? TESSERA_SUCCESS
                                                          : r; // nothing offered is an empty list
-        for (const RankedFormat& rf : ranked) {
-            TesseraConfigInfo info = tesseraDefaultConfigInfo();
-            info.nativeId = static_cast<uint64_t>(rf.format.id);
-            info.redBits = rf.format.red;
-            info.greenBits = rf.format.green;
-            info.blueBits = rf.format.blue;
-            info.alphaBits = rf.format.alpha;
-            info.depthBits = rf.format.depth;
-            info.stencilBits = rf.format.stencil;
-            info.samples = rf.format.samples;
-            info.flags = (rf.format.srgb ? TESSERA_FLAG_SRGB : 0u) |
-                         (rf.format.floatColor ? TESSERA_FLAG_FLOAT_COLOR : 0u) |
-                         (rf.format.doubleBuffer ? TESSERA_FLAG_DOUBLE_BUFFER : 0u) |
-                         (rf.format.stereo ? TESSERA_FLAG_STEREO : 0u);
-            info.caveats = rf.format.caveats;
-            info.accelerated = (rf.format.caveats & TESSERA_CAVEAT_SOFTWARE) ? TESSERA_ACCEL_SOFTWARE
-                                                                             : TESSERA_ACCEL_UNKNOWN;
-            info.relaxed = rf.missing;
-            out.push_back(info);
-        }
+        for (const RankedFormat& rf : ranked)
+            out.push_back(toConfigInfo(rf));
         return TESSERA_SUCCESS;
     }
 
@@ -762,10 +729,9 @@ class WglBackend final : public Backend {
         if (ranked.empty())
             return fail(TESSERA_ERROR_NO_MATCHING_CONFIG,
                         "no pixel format matches the requested configuration: " + why);
-        const std::size_t at = c.configIndex != 0 ? c.configIndex - 1 : 0;
-        if (at >= ranked.size())
-            return fail(TESSERA_ERROR_NO_MATCHING_CONFIG,
-                        "configIndex is beyond the formats that serve the request");
+        std::size_t at = 0;
+        if (TesseraResult r = configAt(c.configIndex, ranked.size(), at); r != TESSERA_SUCCESS)
+            return r;
         out.nativeId = static_cast<uint64_t>(ranked[at].format.id);
         out.configId = out.nativeId;
         out.relaxed = ranked[at].missing;
@@ -791,12 +757,8 @@ class WglBackend final : public Backend {
             return fail(TESSERA_ERROR_UNSUPPORTED, error);
 
         std::shared_ptr<WglContext> parent;
-        if (shareWith) {
-            parent = contextCast<WglContext>(shareWith);
-            if (!parent)
-                return fail(TESSERA_ERROR_UNSUPPORTED,
-                            "cannot share objects with a context from another backend");
-        }
+        if (TesseraResult r = shareParent(shareWith, parent); r != TESSERA_SUCCESS)
+            return r;
 
         // Everything below may change this thread's current context; put the caller's back on every path.
         ForeignContextGuard guard;
@@ -881,12 +843,8 @@ class WglBackend final : public Backend {
             return fail(TESSERA_ERROR_UNSUPPORTED, error);
 
         std::shared_ptr<WglContext> parent;
-        if (shareWith) {
-            parent = contextCast<WglContext>(shareWith);
-            if (!parent)
-                return fail(TESSERA_ERROR_UNSUPPORTED,
-                            "cannot share objects with a context from another backend");
-        }
+        if (TesseraResult r = shareParent(shareWith, parent); r != TESSERA_SUCCESS)
+            return r;
         HWND hwnd = reinterpret_cast<HWND>(static_cast<std::uintptr_t>(nativeWindow));
         if (!IsWindow(hwnd))
             return fail(TESSERA_ERROR_INVALID_ARGUMENT, "nativeWindow is not a window handle");

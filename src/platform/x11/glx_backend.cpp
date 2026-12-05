@@ -150,18 +150,7 @@ class GlxShared {
             return false;
         }
 
-        const char* list = api->glx.glXQueryExtensionsString(dpy, screen);
-        if (list) {
-            const char* p = list;
-            while (*p) {
-                const char* e = p;
-                while (*e && *e != ' ')
-                    ++e;
-                if (e > p)
-                    exts_.emplace_back(p, static_cast<std::size_t>(e - p));
-                p = *e ? e + 1 : e;
-            }
-        }
+        exts_ = splitWords(api->glx.glXQueryExtensionsString(dpy, screen));
         createContextAttribs = reinterpret_cast<PfnCreateContextAttribs>(proc("glXCreateContextAttribsARB"));
         swapIntervalExt = reinterpret_cast<PfnSwapIntervalExt>(proc("glXSwapIntervalEXT"));
         swapIntervalMesa = reinterpret_cast<PfnSwapIntervalMesa>(proc("glXSwapIntervalMESA"));
@@ -511,12 +500,10 @@ TesseraResult chooseFbConfig(const GlxShared& sh, const TesseraContextConfig& c,
         return fail(TESSERA_ERROR_NO_MATCHING_CONFIG,
                     "no framebuffer configuration matches the requested configuration: " + why);
     }
-    const std::size_t at = c.configIndex != 0 ? c.configIndex - 1 : 0;
-    if (at >= ranked.size()) {
-        traceConfig(TESSERA_ERROR_NO_MATCHING_CONFIG, 0, 0,
-                    "configIndex is beyond the formats that serve the request");
-        return fail(TESSERA_ERROR_NO_MATCHING_CONFIG,
-                    "configIndex is beyond the formats that serve the request");
+    std::size_t at = 0;
+    if (TesseraResult r = configAt(c.configIndex, ranked.size(), at); r != TESSERA_SUCCESS) {
+        traceConfig(r, 0, 0, tesseraGetLastErrorMessage());
+        return r;
     }
     const RankedFormat& rf = ranked[at];
     out = formats.handle[rf.format.id];
@@ -532,10 +519,7 @@ TesseraResult chooseFbConfig(const GlxShared& sh, const TesseraContextConfig& c,
 /* Requires the context to be current on the calling thread. */
 bool queryInfo(const GlxShared& sh, GLXFBConfig fb, const TesseraContextConfig& c, bool pbuffer,
                TesseraContextInfo& info) {
-    GlQueryFns gl;
-    gl.getString = reinterpret_cast<decltype(gl.getString)>(sh.proc("glGetString"));
-    gl.getIntegerv = reinterpret_cast<decltype(gl.getIntegerv)>(sh.proc("glGetIntegerv"));
-    gl.getError = reinterpret_cast<decltype(gl.getError)>(sh.proc("glGetError"));
+    const GlQueryFns gl = loadGlQueryFns([&sh](const char* n) { return sh.proc(n); });
     if (!queryContextInfo(gl, info))
         return false;
 
@@ -582,12 +566,8 @@ class GlxBackend final : public Backend {
         const LinuxApi& api = *sh->api;
 
         std::shared_ptr<GlxContext> parent;
-        if (shareWith) {
-            parent = contextCast<GlxContext>(shareWith);
-            if (!parent)
-                return fail(TESSERA_ERROR_UNSUPPORTED,
-                            "cannot share objects with a context from another backend");
-        }
+        if (TesseraResult r = shareParent(shareWith, parent); r != TESSERA_SUCCESS)
+            return r;
 
         // Everything below may change this thread's current context; put the caller's back on every path.
         crossapi::GlxGuard guard;
@@ -637,7 +617,7 @@ class GlxBackend final : public Backend {
         // `guard` restores the caller's context; it must not be left to us.
         if (!ok)
             return fail(TESSERA_ERROR_PLATFORM, "could not query the new context (glGetString failed)");
-        return finishContext(*sh, ctx, c, false, out);
+        return finishContext(*sh, ctx, c, out);
     }
 
     /*
@@ -684,24 +664,8 @@ class GlxBackend final : public Backend {
         std::shared_ptr<GlxShared> sh;
         if (TesseraResult r = rankedForRequest(c, formats, ranked, why, sh); r != TESSERA_SUCCESS)
             return r == TESSERA_ERROR_NO_MATCHING_CONFIG ? TESSERA_SUCCESS : r;
-        for (const RankedFormat& rf : ranked) {
-            TesseraConfigInfo info = tesseraDefaultConfigInfo();
-            info.nativeId = static_cast<uint64_t>(rf.format.id);
-            info.redBits = rf.format.red;
-            info.greenBits = rf.format.green;
-            info.blueBits = rf.format.blue;
-            info.alphaBits = rf.format.alpha;
-            info.depthBits = rf.format.depth;
-            info.stencilBits = rf.format.stencil;
-            info.samples = rf.format.samples;
-            info.flags = (rf.format.srgb ? TESSERA_FLAG_SRGB : 0u) |
-                         (rf.format.floatColor ? TESSERA_FLAG_FLOAT_COLOR : 0u) |
-                         (rf.format.doubleBuffer ? TESSERA_FLAG_DOUBLE_BUFFER : 0u) |
-                         (rf.format.stereo ? TESSERA_FLAG_STEREO : 0u);
-            info.caveats = rf.format.caveats;
-            info.relaxed = rf.missing;
-            out.push_back(info);
-        }
+        for (const RankedFormat& rf : ranked)
+            out.push_back(toConfigInfo(rf));
         return TESSERA_SUCCESS;
     }
 
@@ -725,10 +689,9 @@ class GlxBackend final : public Backend {
             return fail(
                 TESSERA_ERROR_NO_MATCHING_CONFIG,
                 "no framebuffer configuration with an X visual matches the requested configuration: " + why);
-        const std::size_t at = c.configIndex != 0 ? c.configIndex - 1 : 0;
-        if (at >= withVisual.size())
-            return fail(TESSERA_ERROR_NO_MATCHING_CONFIG,
-                        "configIndex is beyond the formats that serve the request");
+        std::size_t at = 0;
+        if (TesseraResult r = configAt(c.configIndex, withVisual.size(), at); r != TESSERA_SUCCESS)
+            return r;
         const RankedFormat& rf = *withVisual[at];
         XVisualInfo* vi = sh->api->glx.glXGetVisualFromFBConfig(sh->dpy, formats.handle[rf.format.id]);
         if (!vi)
@@ -782,12 +745,8 @@ class GlxBackend final : public Backend {
         return fail(TESSERA_ERROR_UNSUPPORTED, "window attach is implemented for LP64 X11 only");
 #endif
         std::shared_ptr<GlxContext> parent;
-        if (shareWith) {
-            parent = contextCast<GlxContext>(shareWith);
-            if (!parent)
-                return fail(TESSERA_ERROR_UNSUPPORTED,
-                            "cannot share objects with a context from another backend");
-        }
+        if (TesseraResult r = shareParent(shareWith, parent); r != TESSERA_SUCCESS)
+            return r;
         crossapi::GlxGuard guard;
         auto ctx = std::make_shared<GlxContext>(sh);
         ctx->foreignWindow = static_cast<Window>(nativeWindow);
@@ -842,7 +801,7 @@ class GlxBackend final : public Backend {
         if (!queryInfo(*sh, ctx->fbconfig, c, false, ctx->info))
             return fail(TESSERA_ERROR_PLATFORM, "could not query the new context (glGetString failed)");
         ctx->info.surface = TESSERA_SURFACE_WINDOW;
-        return finishContext(*sh, ctx, c, true, out);
+        return finishContext(*sh, ctx, c, out);
     }
 
     void* getProcAddress(const char* name) noexcept override {
@@ -887,12 +846,7 @@ class GlxBackend final : public Backend {
 
     /* The context is current and described: verify strict requests and bind the per-context extras. */
     static TesseraResult finishContext(GlxShared& sh, const std::shared_ptr<GlxContext>& ctx,
-                                       const TesseraContextConfig& c, bool /*window*/,
-                                       std::shared_ptr<ContextObject>& out) {
-        // Never negotiable, whatever the fallback policy: API, minimum version, profile.
-        if (const char* why = hardRequirementViolation(c, ctx->info))
-            return fail(TESSERA_ERROR_NO_MATCHING_CONFIG, why);
-
+                                       const TesseraContextConfig& c, std::shared_ptr<ContextObject>& out) {
         // What priority did the driver grant? (Only asked where the extension exists; the answer is the
         // driver's.)
         if (sh.queryContext && sh.has("GLX_EXT_context_priority")) {
@@ -903,10 +857,8 @@ class GlxBackend final : public Backend {
                 ctx->info.priority = priorityFromNative(level);
         }
 
-        // Strict mode promises exactly what was asked for: verify the parts the driver may have loosened.
-        if (c.fallback == TESSERA_FALLBACK_STRICT && !contextSatisfies(c, ctx->info))
-            return fail(TESSERA_ERROR_NO_MATCHING_CONFIG,
-                        "the created context does not satisfy the strict request");
+        if (TesseraResult r = verifyContext(c, ctx->info); r != TESSERA_SUCCESS)
+            return r;
 
         // Reset polling and debug-message forwarding are bound to the context that is current right now.
         const auto glProc = [&sh](const char* n) -> void* { return sh.proc(n); };

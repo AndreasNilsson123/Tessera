@@ -94,6 +94,9 @@ class Runtime {
     // thread.
     std::shared_ptr<ContextObject> lookupAny(TesseraContext handle);
     std::shared_ptr<ContextObject> takeZombie(TesseraContext handle);
+    /* Lets go of a context this thread last made current, finishing a teardown that waited for that. */
+    void release(TesseraContext handle, const std::shared_ptr<ThreadToken>& me);
+    std::vector<std::shared_ptr<Backend>> backendsSnapshot() const; // backends_, copied under the lock
 
     /* The creation path shared by create / create-for-window / recreate: pick a backend that can serve the
      * request, then register. */

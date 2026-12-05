@@ -211,4 +211,30 @@ bool contextSatisfies(const TesseraContextConfig& c, const TesseraContextInfo& i
     return versionOk && apiOk && profileOk && samplesOk && sizesOk && missing == 0 && priorityOk;
 }
 
+std::vector<std::string> splitWords(const char* list) {
+    std::vector<std::string> out;
+    if (!list)
+        return out;
+    for (const char* p = list; *p;) {
+        const char* e = p;
+        while (*e && *e != ' ')
+            ++e;
+        if (e > p)
+            out.emplace_back(p, static_cast<std::size_t>(e - p));
+        p = *e ? e + 1 : e;
+    }
+    return out;
+}
+
+TesseraResult verifyContext(const TesseraContextConfig& c, const TesseraContextInfo& info) noexcept {
+    // Never negotiable, whatever the fallback policy: API, minimum version, profile.
+    if (const char* why = hardRequirementViolation(c, info))
+        return fail(TESSERA_ERROR_NO_MATCHING_CONFIG, why);
+    // Strict mode promises exactly what was asked for: verify the parts the driver may have loosened.
+    if (c.fallback == TESSERA_FALLBACK_STRICT && !contextSatisfies(c, info))
+        return fail(TESSERA_ERROR_NO_MATCHING_CONFIG,
+                    "the created context does not satisfy the strict request");
+    return TESSERA_SUCCESS;
+}
+
 } // namespace tessera

@@ -15,6 +15,44 @@
 
 using namespace tessera;
 
+namespace {
+
+TesseraResult checkArray(const void* out, int32_t capacity) {
+    if (capacity < 0)
+        return fail(TESSERA_ERROR_INVALID_ARGUMENT, "capacity is negative");
+    if (capacity > 0 && !out)
+        return fail(TESSERA_ERROR_INVALID_ARGUMENT, "out is NULL but capacity is not zero");
+    return TESSERA_SUCCESS;
+}
+
+TesseraResult requireWindowAttach() {
+    if (!(compiledFeatures() & TESSERA_FEATURE_WINDOW_ATTACH))
+        return fail(TESSERA_ERROR_UNSUPPORTED,
+                    "this build of Tessera cannot attach to a window (TESSERA_WITH_WINDOW_ATTACH=0)");
+    return TESSERA_SUCCESS;
+}
+
+/* The surface of an attached context is the window: accept DEFAULT or WINDOW, validate the rest as usual.
+ * Only `structSize` bytes of the caller's struct may be read (it can be older and smaller than ours). */
+TesseraResult normalizeWindowConfig(const TesseraContextConfig& config, TesseraContextConfig& out) {
+    TesseraContextConfig copy;
+    std::memset(&copy, 0, sizeof copy);
+    const uint32_t claimed = config.structSize;
+    std::memcpy(&copy, &config, claimed < sizeof copy ? claimed : sizeof copy);
+    constexpr std::size_t kSurfaceEnd = offsetof(TesseraContextConfig, surface) + sizeof(TesseraEnum);
+    if (claimed >= kSurfaceEnd) {
+        if (copy.surface == TESSERA_SURFACE_WINDOW)
+            copy.surface = TESSERA_SURFACE_DEFAULT;
+        else if (copy.surface != TESSERA_SURFACE_DEFAULT)
+            return fail(TESSERA_ERROR_INVALID_ARGUMENT,
+                        "the surface of a context for a window must be TESSERA_SURFACE_DEFAULT or "
+                        "TESSERA_SURFACE_WINDOW");
+    }
+    return normalizeConfig(&copy, out);
+}
+
+} // namespace
+
 extern "C" {
 
 TESSERA_API TesseraResult TESSERA_CALL tesseraInit(void) {
@@ -45,18 +83,14 @@ TESSERA_API TesseraResult TESSERA_CALL tesseraDestroyContext(TesseraContext cont
 TESSERA_API TesseraResult TESSERA_CALL tesseraGetContextInfo(TesseraContext context,
                                                              TesseraContextInfo* outInfo) {
     return guarded([&]() -> TesseraResult {
-        if (!outInfo)
-            return fail(TESSERA_ERROR_INVALID_ARGUMENT, "outInfo is NULL");
-        const uint32_t callerSize = outInfo->structSize;
-        if (callerSize < sizeof(uint32_t) * 2)
-            return fail(TESSERA_ERROR_INVALID_ARGUMENT, "outInfo->structSize not set");
+        uint32_t callerSize = 0;
+        if (TesseraResult r = checkOut(outInfo, "outInfo", callerSize); r != TESSERA_SUCCESS)
+            return r;
         TesseraContextInfo full;
         std::memset(&full, 0, sizeof full);
         if (TesseraResult r = Runtime::instance().describeContext(context, full); r != TESSERA_SUCCESS)
             return r;
-        // Write at most what the caller's (possibly older/newer) struct can hold.
-        full.structSize = callerSize < sizeof full ? callerSize : static_cast<uint32_t>(sizeof full);
-        std::memcpy(outInfo, &full, full.structSize);
+        copyOut(outInfo, full, callerSize);
         return TESSERA_SUCCESS;
     });
 }
@@ -92,18 +126,13 @@ TESSERA_API TesseraResult TESSERA_CALL tesseraSetSwapInterval(TesseraContext con
 TESSERA_API TesseraResult TESSERA_CALL tesseraGetSwapControl(TesseraContext context,
                                                              TesseraSwapControl* outInfo) {
     return guarded([&]() -> TesseraResult {
-        if (!outInfo)
-            return fail(TESSERA_ERROR_INVALID_ARGUMENT, "outInfo is NULL");
-        const uint32_t callerSize = outInfo->structSize;
-        if (callerSize < sizeof(uint32_t) * 2)
-            return fail(TESSERA_ERROR_INVALID_ARGUMENT, "outInfo->structSize not set");
+        uint32_t callerSize = 0;
+        if (TesseraResult r = checkOut(outInfo, "outInfo", callerSize); r != TESSERA_SUCCESS)
+            return r;
         TesseraSwapControl full = tesseraDefaultSwapControl();
         if (TesseraResult r = Runtime::instance().getSwapControl(context, full); r != TESSERA_SUCCESS)
             return r;
-        // Write at most what the caller's (possibly older/newer) struct can hold.
-        const uint32_t n = callerSize < sizeof full ? callerSize : static_cast<uint32_t>(sizeof full);
-        full.structSize = callerSize;
-        std::memcpy(outInfo, &full, n);
+        copyOut(outInfo, full, callerSize, true);
         return TESSERA_SUCCESS;
     });
 }
@@ -114,10 +143,8 @@ TESSERA_API TesseraResult TESSERA_CALL tesseraEnumerateAdapters(TesseraAdapterIn
         if (!outCount)
             return fail(TESSERA_ERROR_INVALID_ARGUMENT, "outCount is NULL");
         *outCount = 0;
-        if (capacity < 0)
-            return fail(TESSERA_ERROR_INVALID_ARGUMENT, "capacity is negative");
-        if (capacity > 0 && !out)
-            return fail(TESSERA_ERROR_INVALID_ARGUMENT, "out is NULL but capacity is not zero");
+        if (TesseraResult r = checkArray(out, capacity); r != TESSERA_SUCCESS)
+            return r;
         return Runtime::instance().enumerateAdapters(out, capacity, outCount);
     });
 }
@@ -214,17 +241,13 @@ TESSERA_API TesseraResult TESSERA_CALL tesseraCanShare(const TesseraContextConfi
 TESSERA_API TesseraResult TESSERA_CALL tesseraGetShareGroup(TesseraContext context,
                                                             TesseraShareGroupInfo* outInfo) {
     return guarded([&]() -> TesseraResult {
-        if (!outInfo)
-            return fail(TESSERA_ERROR_INVALID_ARGUMENT, "outInfo is NULL");
-        const uint32_t callerSize = outInfo->structSize;
-        if (callerSize < sizeof(uint32_t) * 2)
-            return fail(TESSERA_ERROR_INVALID_ARGUMENT, "outInfo->structSize not set");
+        uint32_t callerSize = 0;
+        if (TesseraResult r = checkOut(outInfo, "outInfo", callerSize); r != TESSERA_SUCCESS)
+            return r;
         TesseraShareGroupInfo full = tesseraDefaultShareGroupInfo();
         if (TesseraResult r = Runtime::instance().shareGroupInfo(context, full); r != TESSERA_SUCCESS)
             return r;
-        const uint32_t n = callerSize < sizeof full ? callerSize : static_cast<uint32_t>(sizeof full);
-        full.structSize = callerSize;
-        std::memcpy(outInfo, &full, n);
+        copyOut(outInfo, full, callerSize, true);
         return TESSERA_SUCCESS;
     });
 }
@@ -232,17 +255,13 @@ TESSERA_API TesseraResult TESSERA_CALL tesseraGetShareGroup(TesseraContext conte
 TESSERA_API TesseraResult TESSERA_CALL tesseraGetNativeHandles(TesseraContext context,
                                                                TesseraNativeHandles* outHandles) {
     return guarded([&]() -> TesseraResult {
-        if (!outHandles)
-            return fail(TESSERA_ERROR_INVALID_ARGUMENT, "outHandles is NULL");
-        const uint32_t callerSize = outHandles->structSize;
-        if (callerSize < sizeof(uint32_t) * 2)
-            return fail(TESSERA_ERROR_INVALID_ARGUMENT, "outHandles->structSize not set");
+        uint32_t callerSize = 0;
+        if (TesseraResult r = checkOut(outHandles, "outHandles", callerSize); r != TESSERA_SUCCESS)
+            return r;
         TesseraNativeHandles full = tesseraDefaultNativeHandles();
         if (TesseraResult r = Runtime::instance().getNativeHandles(context, full); r != TESSERA_SUCCESS)
             return r;
-        // Write at most what the caller's (possibly older/newer) struct can hold.
-        full.structSize = callerSize < sizeof full ? callerSize : static_cast<uint32_t>(sizeof full);
-        std::memcpy(outHandles, &full, full.structSize);
+        copyOut(outHandles, full, callerSize);
         return TESSERA_SUCCESS;
     });
 }
@@ -313,29 +332,12 @@ TESSERA_API TesseraResult TESSERA_CALL tesseraCreateContextForWindow(const Tesse
         if (!outContext)
             return fail(TESSERA_ERROR_INVALID_ARGUMENT, "outContext is NULL");
         *outContext = TESSERA_NULL_HANDLE;
-        if (!(compiledFeatures() & TESSERA_FEATURE_WINDOW_ATTACH))
-            return fail(TESSERA_ERROR_UNSUPPORTED,
-                        "this build of Tessera cannot attach to a window (TESSERA_WITH_WINDOW_ATTACH=0)");
+        if (TesseraResult r = requireWindowAttach(); r != TESSERA_SUCCESS)
+            return r;
         if (!config)
             return fail(TESSERA_ERROR_INVALID_ARGUMENT, "config is NULL");
-        // The surface of an attached context is the window: accept DEFAULT or WINDOW, validate the rest as
-        // usual. Only `structSize` bytes of the caller's struct may be read (it can be older and smaller than
-        // ours).
-        TesseraContextConfig copy;
-        std::memset(&copy, 0, sizeof copy);
-        const uint32_t claimed = config->structSize;
-        std::memcpy(&copy, config, claimed < sizeof copy ? claimed : sizeof copy);
-        constexpr std::size_t kSurfaceEnd = offsetof(TesseraContextConfig, surface) + sizeof(TesseraEnum);
-        if (claimed >= kSurfaceEnd) {
-            if (copy.surface == TESSERA_SURFACE_WINDOW)
-                copy.surface = TESSERA_SURFACE_DEFAULT;
-            else if (copy.surface != TESSERA_SURFACE_DEFAULT)
-                return fail(TESSERA_ERROR_INVALID_ARGUMENT,
-                            "the surface of a context for a window must be TESSERA_SURFACE_DEFAULT or "
-                            "TESSERA_SURFACE_WINDOW");
-        }
         TesseraContextConfig normalized;
-        if (TesseraResult r = normalizeConfig(&copy, normalized); r != TESSERA_SUCCESS)
+        if (TesseraResult r = normalizeWindowConfig(*config, normalized); r != TESSERA_SUCCESS)
             return r;
         return Runtime::instance().createContextForWindow(normalized, nativeWindow, flags, *outContext);
     });
@@ -349,15 +351,13 @@ TESSERA_API TesseraResult TESSERA_CALL tesseraCreateContextForNativeWindow(const
         if (!outContext)
             return fail(TESSERA_ERROR_INVALID_ARGUMENT, "outContext is NULL");
         *outContext = TESSERA_NULL_HANDLE;
-        if (!(compiledFeatures() & TESSERA_FEATURE_WINDOW_ATTACH))
-            return fail(TESSERA_ERROR_UNSUPPORTED,
-                        "this build of Tessera cannot attach to a window (TESSERA_WITH_WINDOW_ATTACH=0)");
+        if (TesseraResult r = requireWindowAttach(); r != TESSERA_SUCCESS)
+            return r;
         if (!config)
             return fail(TESSERA_ERROR_INVALID_ARGUMENT, "config is NULL");
         if (!window)
             return fail(TESSERA_ERROR_INVALID_ARGUMENT, "window is NULL");
-        // Only the caller's structSize bytes of each struct may be read (they can be older and smaller than
-        // ours).
+        // Only the caller's structSize bytes may be read (the struct can be older and smaller than ours).
         TesseraNativeWindow w = tesseraDefaultNativeWindow();
         const uint32_t wsize = window->structSize;
         constexpr std::size_t kMinWindow = offsetof(TesseraNativeWindow, display);
@@ -367,21 +367,8 @@ TESSERA_API TesseraResult TESSERA_CALL tesseraCreateContextForNativeWindow(const
         for (uint64_t r : w.reserved)
             if (r != 0)
                 return fail(TESSERA_ERROR_INVALID_ARGUMENT, "reserved fields must be zero");
-        TesseraContextConfig copy;
-        std::memset(&copy, 0, sizeof copy);
-        const uint32_t claimed = config->structSize;
-        std::memcpy(&copy, config, claimed < sizeof copy ? claimed : sizeof copy);
-        constexpr std::size_t kSurfaceEnd = offsetof(TesseraContextConfig, surface) + sizeof(TesseraEnum);
-        if (claimed >= kSurfaceEnd) {
-            if (copy.surface == TESSERA_SURFACE_WINDOW)
-                copy.surface = TESSERA_SURFACE_DEFAULT;
-            else if (copy.surface != TESSERA_SURFACE_DEFAULT)
-                return fail(TESSERA_ERROR_INVALID_ARGUMENT,
-                            "the surface of a context for a window must be TESSERA_SURFACE_DEFAULT or "
-                            "TESSERA_SURFACE_WINDOW");
-        }
         TesseraContextConfig normalized;
-        if (TesseraResult r = normalizeConfig(&copy, normalized); r != TESSERA_SUCCESS)
+        if (TesseraResult r = normalizeWindowConfig(*config, normalized); r != TESSERA_SUCCESS)
             return r;
         return Runtime::instance().createContextForNativeWindow(normalized, w, flags, *outContext);
     });
@@ -390,9 +377,8 @@ TESSERA_API TesseraResult TESSERA_CALL tesseraCreateContextForNativeWindow(const
 TESSERA_API TesseraResult TESSERA_CALL tesseraResizeWindow(TesseraContext context, int32_t width,
                                                            int32_t height) {
     return guarded([&]() -> TesseraResult {
-        if (!(compiledFeatures() & TESSERA_FEATURE_WINDOW_ATTACH))
-            return fail(TESSERA_ERROR_UNSUPPORTED,
-                        "this build of Tessera cannot attach to a window (TESSERA_WITH_WINDOW_ATTACH=0)");
+        if (TesseraResult r = requireWindowAttach(); r != TESSERA_SUCCESS)
+            return r;
         return Runtime::instance().resizeWindow(context, width, height);
     });
 }
@@ -400,19 +386,15 @@ TESSERA_API TesseraResult TESSERA_CALL tesseraResizeWindow(TesseraContext contex
 TESSERA_API TesseraResult TESSERA_CALL tesseraProbe(const TesseraContextConfig* config,
                                                     TesseraProbeReport* outReport) {
     return guarded([&]() -> TesseraResult {
-        if (!outReport)
-            return fail(TESSERA_ERROR_INVALID_ARGUMENT, "outReport is NULL");
-        const uint32_t callerSize = outReport->structSize;
-        if (callerSize < sizeof(uint32_t) * 2)
-            return fail(TESSERA_ERROR_INVALID_ARGUMENT, "outReport->structSize not set");
+        uint32_t callerSize = 0;
+        if (TesseraResult r = checkOut(outReport, "outReport", callerSize); r != TESSERA_SUCCESS)
+            return r;
         TesseraContextConfig normalized;
         if (TesseraResult r = normalizeConfig(config, normalized); r != TESSERA_SUCCESS)
             return r;
         TesseraProbeReport full = tesseraDefaultProbeReport();
         const TesseraResult result = Runtime::instance().probe(normalized, full);
-        // Write at most what the caller's (possibly older/newer) struct can hold.
-        full.structSize = callerSize < sizeof full ? callerSize : static_cast<uint32_t>(sizeof full);
-        std::memcpy(outReport, &full, full.structSize);
+        copyOut(outReport, full, callerSize); // also on failure: the report says why
         return result;
     });
 }
@@ -424,10 +406,8 @@ TESSERA_API TesseraResult TESSERA_CALL tesseraEnumerateConfigs(const TesseraCont
         if (!outCount)
             return fail(TESSERA_ERROR_INVALID_ARGUMENT, "outCount is NULL");
         *outCount = 0;
-        if (capacity < 0)
-            return fail(TESSERA_ERROR_INVALID_ARGUMENT, "capacity is negative");
-        if (capacity > 0 && !out)
-            return fail(TESSERA_ERROR_INVALID_ARGUMENT, "out is NULL but capacity is not zero");
+        if (TesseraResult r = checkArray(out, capacity); r != TESSERA_SUCCESS)
+            return r;
         TesseraContextConfig normalized;
         if (TesseraResult r = normalizeConfig(config, normalized); r != TESSERA_SUCCESS)
             return r;
@@ -435,21 +415,7 @@ TESSERA_API TesseraResult TESSERA_CALL tesseraEnumerateConfigs(const TesseraCont
         if (TesseraResult r = Runtime::instance().enumerateConfigs(normalized, all); r != TESSERA_SUCCESS)
             return r;
         *outCount = static_cast<int32_t>(all.size());
-        if (!out || capacity <= 0)
-            return TESSERA_SUCCESS;
-        const uint32_t stride = out[0].structSize;
-        if (stride < offsetof(TesseraConfigInfo, flags))
-            return fail(TESSERA_ERROR_INVALID_ARGUMENT,
-                        "out[0].structSize is not set (or smaller than the first fields)");
-        const std::size_t n =
-            all.size() < static_cast<std::size_t>(capacity) ? all.size() : static_cast<std::size_t>(capacity);
-        for (std::size_t i = 0; i < n; ++i) {
-            unsigned char* slot = reinterpret_cast<unsigned char*>(out) + i * stride;
-            TesseraConfigInfo full = all[i];
-            full.structSize = stride;
-            std::memcpy(slot, &full, stride < sizeof full ? stride : sizeof full);
-        }
-        return TESSERA_SUCCESS;
+        return copyArray(out, capacity, all, offsetof(TesseraConfigInfo, flags));
     });
 }
 
@@ -457,14 +423,11 @@ TESSERA_API TesseraResult TESSERA_CALL tesseraChooseWindowFormat(const TesseraCo
                                                                  uint32_t windowKind,
                                                                  TesseraWindowFormat* outFormat) {
     return guarded([&]() -> TesseraResult {
-        if (!(compiledFeatures() & TESSERA_FEATURE_WINDOW_ATTACH))
-            return fail(TESSERA_ERROR_UNSUPPORTED,
-                        "this build of Tessera cannot attach to a window (TESSERA_WITH_WINDOW_ATTACH=0)");
-        if (!outFormat)
-            return fail(TESSERA_ERROR_INVALID_ARGUMENT, "outFormat is NULL");
-        const uint32_t callerSize = outFormat->structSize;
-        if (callerSize < sizeof(uint32_t) * 2)
-            return fail(TESSERA_ERROR_INVALID_ARGUMENT, "outFormat->structSize not set");
+        if (TesseraResult r = requireWindowAttach(); r != TESSERA_SUCCESS)
+            return r;
+        uint32_t callerSize = 0;
+        if (TesseraResult r = checkOut(outFormat, "outFormat", callerSize); r != TESSERA_SUCCESS)
+            return r;
         TesseraContextConfig normalized;
         if (TesseraResult r = normalizeConfig(config, normalized); r != TESSERA_SUCCESS)
             return r;
@@ -472,8 +435,7 @@ TESSERA_API TesseraResult TESSERA_CALL tesseraChooseWindowFormat(const TesseraCo
         if (TesseraResult r = Runtime::instance().chooseWindowFormat(normalized, windowKind, full);
             r != TESSERA_SUCCESS)
             return r;
-        full.structSize = callerSize < sizeof full ? callerSize : static_cast<uint32_t>(sizeof full);
-        std::memcpy(outFormat, &full, full.structSize);
+        copyOut(outFormat, full, callerSize);
         return TESSERA_SUCCESS;
     });
 }
@@ -489,27 +451,13 @@ TESSERA_API TesseraResult TESSERA_CALL tesseraGetAttempts(TesseraAttempt* out, i
                         "this build of Tessera has no attempt trace (TESSERA_WITH_TRACE=0)");
         const int total = traceCount();
         *outCount = total;
-        if (capacity < 0)
-            return fail(TESSERA_ERROR_INVALID_ARGUMENT, "capacity is negative");
-        if (capacity > 0 && !out)
-            return fail(TESSERA_ERROR_INVALID_ARGUMENT, "out is NULL but capacity is not zero");
-        if (!out || capacity <= 0 || total == 0)
+        if (TesseraResult r = checkArray(out, capacity); r != TESSERA_SUCCESS)
+            return r;
+        if (total == 0)
             return TESSERA_SUCCESS;
-        const uint32_t stride = out[0].structSize;
-        if (stride < offsetof(TesseraAttempt, backend))
-            return fail(TESSERA_ERROR_INVALID_ARGUMENT,
-                        "out[0].structSize is not set (or smaller than the first fields)");
         std::vector<TesseraAttempt> steps(static_cast<std::size_t>(total));
         traceCopy(steps.data(), total);
-        const int n = total < capacity ? total : capacity;
-        for (int i = 0; i < n; ++i) {
-            unsigned char* slot =
-                reinterpret_cast<unsigned char*>(out) + static_cast<std::size_t>(i) * stride;
-            TesseraAttempt full = steps[static_cast<std::size_t>(i)];
-            full.structSize = stride;
-            std::memcpy(slot, &full, stride < sizeof full ? stride : sizeof full);
-        }
-        return TESSERA_SUCCESS;
+        return copyArray(out, capacity, steps, offsetof(TesseraAttempt, backend));
     });
 }
 

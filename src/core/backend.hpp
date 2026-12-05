@@ -115,6 +115,16 @@ template <class T> const T* contextCast(const ContextObject& p) noexcept {
     return p.classTag() == T::classTagValue() ? static_cast<const T*>(&p) : nullptr;
 }
 
+/* `shareWith` as a backend's own context class: null when there is nothing to share with, UNSUPPORTED when it
+ * belongs to another backend (so the creation falls through to that one). */
+template <class T>
+TesseraResult shareParent(const std::shared_ptr<ContextObject>& shareWith, std::shared_ptr<T>& parent) {
+    parent = contextCast<T>(shareWith);
+    if (shareWith && !parent)
+        return fail(TESSERA_ERROR_UNSUPPORTED, "cannot share objects with a context from another backend");
+    return TESSERA_SUCCESS;
+}
+
 /*
  * A platform backend (WGL, GLX, EGL, CGL, ...). Implementations must:
  *  - save/restore the caller's native current context (ForeignContextGuard) around everything they do,

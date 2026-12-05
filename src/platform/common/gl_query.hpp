@@ -6,6 +6,8 @@
 
 #include <cstddef>
 #include <functional>
+#include <string>
+#include <vector>
 
 #if defined(_WIN32)
 #define TESSERA_GLCALL __stdcall
@@ -21,6 +23,18 @@ struct GlQueryFns {
     void(TESSERA_GLCALL* getIntegerv)(unsigned, int*) = nullptr;
     unsigned(TESSERA_GLCALL* getError)() = nullptr;
 };
+
+/* GlQueryFns through a backend's loader (`getProc(name)` returns the entry point or null). */
+template <class GetProc> GlQueryFns loadGlQueryFns(GetProc&& getProc) {
+    GlQueryFns gl;
+    gl.getString = reinterpret_cast<decltype(gl.getString)>(getProc("glGetString"));
+    gl.getIntegerv = reinterpret_cast<decltype(gl.getIntegerv)>(getProc("glGetIntegerv"));
+    gl.getError = reinterpret_cast<decltype(gl.getError)>(getProc("glGetError"));
+    return gl;
+}
+
+/* The words of a space-separated extension (or client API) list; `list` may be null. */
+std::vector<std::string> splitWords(const char* list);
 
 /* Bounded, always NUL-terminated copy (src may be null). */
 void copyString(char* dst, std::size_t cap, const char* src) noexcept;
@@ -61,6 +75,10 @@ TesseraResult queryResetStatusFrom(GlResetStatusFn fn, uint32_t grantedFlags, in
  */
 const char* hardRequirementViolation(const TesseraContextConfig& requested,
                                      const TesseraContextInfo& info) noexcept;
+
+/* What every new context must pass once `info` is complete: the hard requirements, then (strict) the whole
+ * request. NO_MATCHING_CONFIG with the reason otherwise. */
+TesseraResult verifyContext(const TesseraContextConfig& requested, const TesseraContextInfo& info) noexcept;
 
 /* Strict-mode check: does `info` (including its pixel-format fields) honour everything in `requested`? */
 bool contextSatisfies(const TesseraContextConfig& requested, const TesseraContextInfo& info) noexcept;

@@ -81,7 +81,40 @@ void logTrace(const char* what) {
              a.result, static_cast<unsigned long long>(a.configId), a.relaxed, a.versionMajor, a.versionMinor,
              a.detail);
 }
+/* Asks the backends in order until one serves the request or fails for a reason other than UNSUPPORTED. */
+template <class Ask>
+TesseraResult askBackends(const std::vector<std::shared_ptr<Backend>>& backends,
+                          const TesseraContextConfig& config, Ask&& ask) {
+    TesseraResult result = TESSERA_ERROR_UNSUPPORTED;
+    const bool adapter = namesAGpu(config);
+    for (const auto& backend : backends) {
+        if (adapter && !backend->supportsAdapterSelection(config))
+            continue;
+        traceBackend(backend->name());
+        result = ask(*backend);
+        if (result == TESSERA_SUCCESS)
+            return result;
+        traceAdd(TESSERA_ATTEMPT_BACKEND, result, 0, 0, 0, 0, tesseraGetLastErrorMessage());
+        if (result != TESSERA_ERROR_UNSUPPORTED)
+            break;
+    }
+    return result;
+}
+
+/* The checks of every call that drives a context: it is not lost, and it is current on this thread. */
+TesseraResult checkDrivable(const ContextObject& object) {
+    if (object.lost.load())
+        return fail(TESSERA_ERROR_CONTEXT_LOST, "the context was lost; recreate it");
+    if (!object.affinity.ownedBy(currentThreadToken()))
+        return fail(TESSERA_ERROR_WRONG_THREAD, "context is not current on the calling thread");
+    return TESSERA_SUCCESS;
+}
 } // namespace
+
+std::vector<std::shared_ptr<Backend>> Runtime::backendsSnapshot() const {
+    std::lock_guard<std::mutex> lock(lifecycle_);
+    return backends_;
+}
 
 // ---- pending destruction ("zombies") ---------------------------------------------------------------
 
@@ -108,15 +141,19 @@ std::size_t Runtime::pendingDestructions() const {
     return zombies_.size();
 }
 
+void Runtime::release(TesseraContext handle, const std::shared_ptr<ThreadToken>& me) {
+    if (auto object = lookupAny(handle)) {
+        if (object->affinity.ownedBy(me)) {
+            object->unbindCurrent(); // no-op if a foreign context has since replaced it
+            object->affinity.release(me);
+        }
+    }
+    takeZombie(handle); // a context destroyed elsewhere while we held it is finally torn down, here
+}
+
 void Runtime::releaseAtThreadExit(TesseraContext handle, const std::shared_ptr<ThreadToken>& me) noexcept {
     try {
-        if (auto object = lookupAny(handle)) {
-            if (object->affinity.ownedBy(me)) {
-                object->unbindCurrent();
-                object->affinity.release(me);
-            }
-        }
-        takeZombie(handle); // a context destroyed elsewhere while we held it is finally torn down, here
+        release(handle, me);
     } catch (...) {
     }
 }
@@ -248,20 +285,7 @@ TesseraResult Runtime::enumerateAdapters(TesseraAdapterInfo* out, int32_t capaci
             std::snprintf(all[i].backend, sizeof all[i].backend, "%s", backend->name());
     }
     *outCount = static_cast<int32_t>(all.size());
-    if (!out || capacity <= 0)
-        return TESSERA_SUCCESS;
-    const uint32_t stride = out[0].structSize;
-    if (stride < offsetof(TesseraAdapterInfo, backend))
-        return fail(TESSERA_ERROR_INVALID_ARGUMENT,
-                    "out[0].structSize is not set (or smaller than the first fields)");
-    const std::size_t n = std::min<std::size_t>(all.size(), static_cast<std::size_t>(capacity));
-    for (std::size_t i = 0; i < n; ++i) {
-        unsigned char* slot = reinterpret_cast<unsigned char*>(out) + i * stride;
-        TesseraAdapterInfo full = all[i];
-        full.structSize = stride;
-        std::memcpy(slot, &full, std::min<std::size_t>(stride, sizeof full));
-    }
-    return TESSERA_SUCCESS;
+    return copyArray(out, capacity, all, offsetof(TesseraAdapterInfo, backend));
 }
 
 TesseraResult Runtime::terminate() {
@@ -697,31 +721,21 @@ TesseraResult Runtime::enumerateConfigs(const TesseraContextConfig& config,
     out.clear();
     if (!contexts_.isOpen())
         return fail(TESSERA_ERROR_NOT_INITIALIZED, "tesseraInit has not been called");
-    std::vector<std::shared_ptr<Backend>> backends;
-    {
-        std::lock_guard<std::mutex> lock(lifecycle_);
-        backends = backends_;
-    }
-    TesseraResult result = TESSERA_ERROR_UNSUPPORTED;
-    const bool adapter = namesAGpu(config);
-    for (const auto& backend : backends) {
-        if (adapter && !backend->supportsAdapterSelection(config))
-            continue;
-        traceBackend(backend->name());
+    const auto backends = backendsSnapshot();
+    const TesseraResult result = askBackends(backends, config, [&](Backend& backend) {
         out.clear();
-        result = backend->enumerateConfigs(config, out);
-        if (result == TESSERA_SUCCESS) {
+        const TesseraResult r = backend.enumerateConfigs(config, out);
+        if (r == TESSERA_SUCCESS) {
             uint32_t index = 1;
             for (TesseraConfigInfo& c : out) {
                 c.index = index++;
-                std::snprintf(c.backend, sizeof c.backend, "%s", backend->name());
+                std::snprintf(c.backend, sizeof c.backend, "%s", backend.name());
             }
-            return TESSERA_SUCCESS;
         }
-        traceAdd(TESSERA_ATTEMPT_BACKEND, result, 0, 0, 0, 0, tesseraGetLastErrorMessage());
-        if (result != TESSERA_ERROR_UNSUPPORTED)
-            break;
-    }
+        return r;
+    });
+    if (result == TESSERA_SUCCESS)
+        return result;
     out.clear();
     if (result == TESSERA_ERROR_UNSUPPORTED)
         return fail(TESSERA_ERROR_UNSUPPORTED,
@@ -738,29 +752,16 @@ TesseraResult Runtime::chooseWindowFormat(const TesseraContextConfig& config, ui
     if (kind != TESSERA_WINDOW_WIN32 && kind != TESSERA_WINDOW_X11)
         return fail(TESSERA_ERROR_UNSUPPORTED,
                     "a window format is handed out for Win32 and X11 windows only");
-    std::vector<std::shared_ptr<Backend>> backends;
-    {
-        std::lock_guard<std::mutex> lock(lifecycle_);
-        backends = backends_;
-    }
-    TesseraResult result = TESSERA_ERROR_UNSUPPORTED;
-    const bool adapter = namesAGpu(config);
-    for (const auto& backend : backends) {
-        if (adapter && !backend->supportsAdapterSelection(config))
-            continue;
-        traceBackend(backend->name());
+    const TesseraResult result = askBackends(backendsSnapshot(), config, [&](Backend& backend) {
         TesseraWindowFormat w = tesseraDefaultWindowFormat();
-        result = backend->chooseWindowFormat(config, kind, w);
-        if (result == TESSERA_SUCCESS) {
+        const TesseraResult r = backend.chooseWindowFormat(config, kind, w);
+        if (r == TESSERA_SUCCESS) {
             w.kind = kind;
-            std::snprintf(w.backend, sizeof w.backend, "%s", backend->name());
+            std::snprintf(w.backend, sizeof w.backend, "%s", backend.name());
             out = w;
-            return TESSERA_SUCCESS;
         }
-        traceAdd(TESSERA_ATTEMPT_BACKEND, result, 0, 0, 0, 0, tesseraGetLastErrorMessage());
-        if (result != TESSERA_ERROR_UNSUPPORTED)
-            break;
-    }
+        return r;
+    });
     if (result == TESSERA_ERROR_UNSUPPORTED)
         return fail(TESSERA_ERROR_UNSUPPORTED,
                     "no backend hands out a window format for this kind of window");
@@ -772,14 +773,7 @@ TesseraResult Runtime::makeCurrent(TesseraContext handle) {
 
     if (handle == TESSERA_NULL_HANDLE) {
         if (t_current != TESSERA_NULL_HANDLE) {
-            const TesseraContext previous = t_current;
-            if (auto prev = lookupAny(previous)) {
-                if (prev->affinity.ownedBy(me)) {
-                    prev->unbindCurrent(); // no-op if a foreign context has since replaced it
-                    prev->affinity.release(me);
-                }
-            }
-            takeZombie(previous); // if it was destroyed elsewhere meanwhile, this is where it finally dies
+            release(t_current, me);
             t_current = TESSERA_NULL_HANDLE;
         }
         return TESSERA_SUCCESS;
@@ -812,15 +806,8 @@ TesseraResult Runtime::makeCurrent(TesseraContext handle) {
 
     // Switching away from another of our contexts: WGL/GLX replace it at the driver, but EGL keeps one
     // current context per client API, so release it explicitly (a no-op where the driver already did).
-    if (t_current != TESSERA_NULL_HANDLE && t_current != handle) {
-        const TesseraContext previous = t_current;
-        if (auto prev = lookupAny(previous)) {
-            if (prev->affinity.ownedBy(me))
-                prev->unbindCurrent();
-            prev->affinity.release(me);
-        }
-        takeZombie(previous);
-    }
+    if (t_current != TESSERA_NULL_HANDLE && t_current != handle)
+        release(t_current, me);
     t_current = handle;
     t_exitGuard.token = me; // arms the release-at-thread-exit above
     return TESSERA_SUCCESS;
@@ -848,10 +835,8 @@ TesseraResult Runtime::swapBuffers(TesseraContext handle) {
     auto object = contexts_.get(handle);
     if (!object)
         return fail(TESSERA_ERROR_INVALID_HANDLE, "not a live context handle");
-    if (object->lost.load())
-        return fail(TESSERA_ERROR_CONTEXT_LOST, "the context was lost; recreate it");
-    if (!object->affinity.ownedBy(currentThreadToken()))
-        return fail(TESSERA_ERROR_WRONG_THREAD, "context is not current on the calling thread");
+    if (TesseraResult r = checkDrivable(*object); r != TESSERA_SUCCESS)
+        return r;
 #ifdef TESSERA_TEST_HOOKS
     // Test-only (the `java` preset enables it, a release never does): lets a test make "the driver" report a
     // lost context at the next swap, so context-lost events can be followed through the real JNI and FFM
@@ -876,10 +861,8 @@ TesseraResult Runtime::setSwapInterval(TesseraContext handle, int32_t interval) 
     auto object = contexts_.get(handle);
     if (!object)
         return fail(TESSERA_ERROR_INVALID_HANDLE, "not a live context handle");
-    if (object->lost.load())
-        return fail(TESSERA_ERROR_CONTEXT_LOST, "the context was lost; recreate it");
-    if (!object->affinity.ownedBy(currentThreadToken()))
-        return fail(TESSERA_ERROR_WRONG_THREAD, "context is not current on the calling thread");
+    if (TesseraResult r = checkDrivable(*object); r != TESSERA_SUCCESS)
+        return r;
     const TesseraResult r = object->setSwapInterval(interval);
     if (r == TESSERA_SUCCESS)
         object->requestedInterval.store(interval);
@@ -924,10 +907,8 @@ TesseraResult Runtime::resizeWindow(TesseraContext handle, int32_t width, int32_
         return fail(TESSERA_ERROR_INVALID_HANDLE, "not a live context handle");
     if (width <= 0 || height <= 0 || width > 65536 || height > 65536)
         return fail(TESSERA_ERROR_INVALID_ARGUMENT, "the size must be in 1..65536");
-    if (object->lost.load())
-        return fail(TESSERA_ERROR_CONTEXT_LOST, "the context was lost; recreate it");
-    if (!object->affinity.ownedBy(currentThreadToken()))
-        return fail(TESSERA_ERROR_WRONG_THREAD, "context is not current on the calling thread");
+    if (TesseraResult r = checkDrivable(*object); r != TESSERA_SUCCESS)
+        return r;
     return object->resizeWindow(width, height);
 }
 
@@ -935,10 +916,8 @@ TesseraResult Runtime::getSwapControl(TesseraContext handle, TesseraSwapControl&
     auto object = contexts_.get(handle);
     if (!object)
         return fail(TESSERA_ERROR_INVALID_HANDLE, "not a live context handle");
-    if (object->lost.load())
-        return fail(TESSERA_ERROR_CONTEXT_LOST, "the context was lost; recreate it");
-    if (!object->affinity.ownedBy(currentThreadToken()))
-        return fail(TESSERA_ERROR_WRONG_THREAD, "context is not current on the calling thread");
+    if (TesseraResult r = checkDrivable(*object); r != TESSERA_SUCCESS)
+        return r;
     out = tesseraDefaultSwapControl();
     const TesseraResult r = object->getSwapControl(out);
     if (r == TESSERA_ERROR_CONTEXT_LOST)
@@ -954,11 +933,7 @@ TesseraResult Runtime::getSwapControl(TesseraContext handle, TesseraSwapControl&
 void* Runtime::getProcAddress(const char* name) {
     if (!name || !contexts_.isOpen())
         return nullptr;
-    std::vector<std::shared_ptr<Backend>> backends;
-    {
-        std::lock_guard<std::mutex> lock(lifecycle_);
-        backends = backends_;
-    }
+    const auto backends = backendsSnapshot();
     for (const auto& backend : backends)
         if (void* p = backend->getProcAddress(name))
             return p;
@@ -1109,16 +1084,9 @@ TesseraResult Runtime::canShare(const TesseraContextConfig& config, TesseraConte
     // another backend's parent, so the creation falls through to the right one). That backend must be able to
     // serve what the request names.
     std::shared_ptr<Backend> candidate;
-    {
-        std::vector<std::shared_ptr<Backend>> backends;
-        {
-            std::lock_guard<std::mutex> lock(lifecycle_);
-            backends = backends_;
-        }
-        for (const auto& b : backends)
-            if (std::strcmp(b->name(), parent->backendName) == 0)
-                candidate = b;
-    }
+    for (const auto& b : backendsSnapshot())
+        if (std::strcmp(b->name(), parent->backendName) == 0)
+            candidate = b;
     if (!candidate)
         return reason(TESSERA_SHARE_DIFFERENT_BACKEND, "the parent's backend is not available any more");
     if (config.api != info.api && !candidate->sharesAcrossApis())

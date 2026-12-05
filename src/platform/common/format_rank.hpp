@@ -10,6 +10,8 @@
 #include <string>
 #include <vector>
 
+#include "core/boundary.hpp"
+
 namespace tessera {
 
 /*
@@ -204,6 +206,35 @@ inline std::vector<RankedFormat> rankFormats(const FormatWish& w, const std::vec
     for (Entry& e : entries)
         out.push_back(std::move(e.ranked));
     return out;
+}
+
+/* A ranked format as tesseraEnumerateConfigs lists it (`index` and `backend` are the core's). */
+inline TesseraConfigInfo toConfigInfo(const RankedFormat& rf) {
+    const FormatCandidate& f = rf.format;
+    TesseraConfigInfo info = tesseraDefaultConfigInfo();
+    info.nativeId = static_cast<uint64_t>(f.id);
+    info.redBits = f.red;
+    info.greenBits = f.green;
+    info.blueBits = f.blue;
+    info.alphaBits = f.alpha;
+    info.depthBits = f.depth;
+    info.stencilBits = f.stencil;
+    info.samples = f.samples;
+    info.flags = (f.srgb ? TESSERA_FLAG_SRGB : 0u) | (f.floatColor ? TESSERA_FLAG_FLOAT_COLOR : 0u) |
+                 (f.doubleBuffer ? TESSERA_FLAG_DOUBLE_BUFFER : 0u) | (f.stereo ? TESSERA_FLAG_STEREO : 0u);
+    info.caveats = f.caveats;
+    info.accelerated = (f.caveats & TESSERA_CAVEAT_SOFTWARE) ? TESSERA_ACCEL_SOFTWARE : TESSERA_ACCEL_UNKNOWN;
+    info.relaxed = rf.missing;
+    return info;
+}
+
+/* The position TesseraContextConfig::configIndex names among `count` ranked formats (0 = the best). */
+inline TesseraResult configAt(uint32_t configIndex, std::size_t count, std::size_t& at) {
+    at = configIndex != 0 ? configIndex - 1 : 0;
+    if (at >= count)
+        return fail(TESSERA_ERROR_NO_MATCHING_CONFIG,
+                    "configIndex is beyond the formats that serve the request");
+    return TESSERA_SUCCESS;
 }
 
 /*

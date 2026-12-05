@@ -4,8 +4,12 @@
 
 #include <tessera/tessera.h>
 
+#include <cstddef>
+#include <cstring>
 #include <exception>
 #include <new>
+#include <string>
+#include <vector>
 
 #include "error.hpp"
 
@@ -34,6 +38,44 @@ template <class F> TesseraResult guarded(F&& body) noexcept {
 inline TesseraResult fail(TesseraResult code, std::string_view message) noexcept {
     setLastError(message);
     return code;
+}
+
+/* The size checks of a versioned out-struct `out` (named `name` in the message). */
+template <class T> TesseraResult checkOut(const T* out, const char* name, uint32_t& callerSize) {
+    if (!out)
+        return fail(TESSERA_ERROR_INVALID_ARGUMENT, std::string(name) + " is NULL");
+    callerSize = out->structSize;
+    if (callerSize < sizeof(uint32_t) * 2)
+        return fail(TESSERA_ERROR_INVALID_ARGUMENT, std::string(name) + "->structSize not set");
+    return TESSERA_SUCCESS;
+}
+
+/* Writes at most what the caller's (possibly older/newer) struct can hold. The structSize written back is the
+ * number of bytes written, or with `reportCallerSize` the caller's own value. */
+template <class T>
+void copyOut(T* out, T& full, uint32_t callerSize, bool reportCallerSize = false) noexcept {
+    const uint32_t n = callerSize < sizeof full ? callerSize : static_cast<uint32_t>(sizeof full);
+    full.structSize = reportCallerSize ? callerSize : n;
+    std::memcpy(out, &full, n);
+}
+
+/* Writes up to `capacity` of `all` into the caller's array, whose stride is out[0].structSize (at least
+ * `minStride`). Nothing is written without an array. */
+template <class T>
+TesseraResult copyArray(T* out, int32_t capacity, const std::vector<T>& all, std::size_t minStride) {
+    if (!out || capacity <= 0)
+        return TESSERA_SUCCESS;
+    const uint32_t stride = out[0].structSize;
+    if (stride < minStride)
+        return fail(TESSERA_ERROR_INVALID_ARGUMENT,
+                    "out[0].structSize is not set (or smaller than the first fields)");
+    for (std::size_t i = 0; i < all.size() && i < static_cast<std::size_t>(capacity); ++i) {
+        T full = all[i];
+        full.structSize = stride;
+        std::memcpy(reinterpret_cast<unsigned char*>(out) + i * stride, &full,
+                    stride < sizeof full ? stride : sizeof full);
+    }
+    return TESSERA_SUCCESS;
 }
 
 } // namespace tessera

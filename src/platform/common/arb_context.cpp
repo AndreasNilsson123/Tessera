@@ -41,10 +41,6 @@ bool legacySuffices(const TesseraContextConfig& c) {
 
 } // namespace
 
-std::vector<std::pair<int, int>> contextVersionLadder(const TesseraContextConfig& c) {
-    return versionLadder(c); // version_negotiation.hpp
-}
-
 std::vector<int> ArbContextPlan::attribs(std::pair<int, int> version) const {
     std::vector<int> a;
     if (version.first != 0) {
@@ -155,7 +151,7 @@ TesseraResult planArbContext(const TesseraContextConfig& c, const char* prefix, 
     if (sendPriority)
         plan.extra.insert(plan.extra.end(), {kNativeContextPriorityLevel, nativePriority(c.priority)});
 
-    plan.versions = contextVersionLadder(c);
+    plan.versions = versionLadder(c);
     return TESSERA_SUCCESS;
 }
 

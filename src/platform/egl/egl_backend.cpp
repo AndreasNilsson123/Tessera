@@ -91,21 +91,6 @@ std::string eglErrorText(const char* what, EGLint code) {
     return std::string(what) + ": " + name + tail;
 }
 
-std::vector<std::string> splitWords(const char* list) {
-    std::vector<std::string> out;
-    if (!list)
-        return out;
-    for (const char* p = list; *p;) {
-        const char* e = p;
-        while (*e && *e != ' ')
-            ++e;
-        if (e > p)
-            out.emplace_back(p, static_cast<std::size_t>(e - p));
-        p = *e ? e + 1 : e;
-    }
-    return out;
-}
-
 bool contains(const std::vector<std::string>& v, const char* word) {
     return std::find(v.begin(), v.end(), word) != v.end();
 }
@@ -139,10 +124,6 @@ const WaylandEgl* waylandEgl() noexcept {
     return api;
 }
 
-/* The one Xlib connection EGL's X11 platform uses, opened on first use and kept for the life of the process
- * (the server is $DISPLAY's, the same one a window of the caller's lives on). Xlib threading is made safe the
- * same way the GLX backend does (ADR 0005/0013): the host's own call is detected, and TESSERA_NO_XINITTHREADS
- * opts out. */
 /* The name a host's Display* was opened with (XDisplayString): all Tessera takes from a host connection. */
 std::string x11NameOf(void* hostDisplay, std::string& error) {
     static DynamicLibrary x11 = DynamicLibrary::open("libX11.so.6");
@@ -158,8 +139,10 @@ std::string x11NameOf(void* hostDisplay, std::string& error) {
     return text ? text : "";
 }
 
-/* `serverName` "" = $DISPLAY; otherwise the server a host's window lives on. One connection per server, kept
- * for the life of the process. */
+/* The Xlib connections of EGL's X11 platform, one per server, opened on first use and kept for the life of
+ * the process. `serverName` "" = $DISPLAY; otherwise the server a host's window lives on. Xlib threading is
+ * made safe the same way the GLX backend does (ADR 0005/0013): the host's own call is detected, and
+ * TESSERA_NO_XINITTHREADS opts out. */
 void* x11Display(std::string& error, const std::string& serverName = std::string()) {
     static std::mutex mutex;
     static std::map<std::string, void*> displays;
@@ -193,15 +176,6 @@ void* x11Display(std::string& error, const std::string& serverName = std::string
 
 // ---- the display ----------------------------------------------------------------------------------
 
-/*
- * One EGLDisplay for every context of this backend.
- *
- * EGL gives out the SAME EGLDisplay handle to anyone who asks for the same platform/native display, and
- * eglInitialize/eglTerminate are not reference counted. So Tessera must never call eglTerminate: that would
- * tear down the host's (JavaFX/GTK, ANGLE, another library's) contexts if they share the display. The
- * displays used here (surfaceless, a device, or the default display) are therefore initialised and then left
- * initialised for the life of the process; only contexts and surfaces that Tessera created are destroyed.
- */
 // ---- choosing a GPU -------------------------------------------------------------------------------
 
 /*
@@ -304,6 +278,15 @@ void noteIfHostInitialised(const EglFns& f, EGLDisplay d, const char* platform) 
          platform);
 }
 
+/*
+ * One EGLDisplay for every context of this backend.
+ *
+ * EGL gives out the SAME EGLDisplay handle to anyone who asks for the same platform/native display, and
+ * eglInitialize/eglTerminate are not reference counted. So Tessera must never call eglTerminate: that would
+ * tear down the host's (JavaFX/GTK, ANGLE, another library's) contexts if they share the display. The
+ * displays used here (surfaceless, a device, or the default display) are therefore initialised and then left
+ * initialised for the life of the process; only contexts and surfaces that Tessera created are destroyed.
+ */
 struct EglFormats; // below
 class EglShared {
   public:
@@ -571,11 +554,9 @@ class EglContext final : public ContextObject {
     TesseraResult resizeWindow(int32_t width, int32_t height) noexcept override {
         if (!windowSurface)
             return fail(TESSERA_ERROR_UNSUPPORTED, "this context has no window to resize");
-        if (waylandWindow && wl) {
+        if (waylandWindow && wl)
             wl->resize(waylandWindow, width, height, 0, 0); // a Wayland buffer's size is ours to set
-            return TESSERA_SUCCESS;
-        }
-        return TESSERA_SUCCESS; // X11: the surface follows the window
+        return TESSERA_SUCCESS;                             // X11: the surface follows the window
     }
 
     TesseraResult nativeHandles(TesseraNativeHandles& out) const noexcept override {
@@ -769,7 +750,7 @@ TesseraResult planEgl(const EglShared& sh, const TesseraContextConfig& c, EglPla
             logf(TESSERA_LOG_INFO, "EGL: flush control unavailable, request dropped");
     }
 
-    plan.versions = contextVersionLadder(c);
+    plan.versions = versionLadder(c);
     return TESSERA_SUCCESS;
 }
 
@@ -783,14 +764,18 @@ struct EglFormats {
     std::map<int64_t, EGLint> visual;
 };
 
+EGLint renderableType(const TesseraContextConfig& c) {
+    if (c.api != TESSERA_API_OPENGL_ES)
+        return kOpenGlBit;
+    return c.versionMajor >= 3 ? kOpenGlEs3Bit : kOpenGlEs2Bit;
+}
+
 EglFormats buildConfigs(const EglShared& sh, const TesseraContextConfig& c, const EglPlan& plan,
                         EGLint surfaceBit, bool& complete) {
     complete = true;
     const EglFns& f = sh.api->fn;
     EglFormats out;
-    EGLint renderable = kOpenGlBit;
-    if (c.api == TESSERA_API_OPENGL_ES)
-        renderable = c.versionMajor >= 3 ? kOpenGlEs3Bit : kOpenGlEs2Bit;
+    const EGLint renderable = renderableType(c);
     std::vector<EGLint> attribs = {kSurfaceType, surfaceBit, kRenderableType, renderable};
     if (plan.floatColor)
         attribs.insert(attribs.end(), {kColorComponentType, kColorComponentFloat});
@@ -843,9 +828,7 @@ EglFormats buildConfigs(const EglShared& sh, const TesseraContextConfig& c, cons
 /* The configurations, from the cache when a full list was read before. */
 EglFormats listConfigs(const EglShared& sh, const TesseraContextConfig& c, const EglPlan& plan,
                        EGLint surfaceBit) {
-    EGLint renderable = kOpenGlBit;
-    if (c.api == TESSERA_API_OPENGL_ES)
-        renderable = c.versionMajor >= 3 ? kOpenGlEs3Bit : kOpenGlEs2Bit;
+    const EGLint renderable = renderableType(c);
     const auto key =
         std::make_tuple(static_cast<int>(surfaceBit), static_cast<int>(renderable), plan.floatColor);
     {
@@ -888,12 +871,10 @@ TesseraResult chooseConfig(const EglShared& sh, const TesseraContextConfig& c, c
         return fail(TESSERA_ERROR_NO_MATCHING_CONFIG,
                     "no EGL config matches the requested configuration: " + why);
     }
-    const std::size_t at = c.configIndex != 0 ? c.configIndex - 1 : 0;
-    if (at >= ranked.size()) {
-        traceConfig(TESSERA_ERROR_NO_MATCHING_CONFIG, 0, 0,
-                    "configIndex is beyond the formats that serve the request");
-        return fail(TESSERA_ERROR_NO_MATCHING_CONFIG,
-                    "configIndex is beyond the formats that serve the request");
+    std::size_t at = 0;
+    if (TesseraResult r = configAt(c.configIndex, ranked.size(), at); r != TESSERA_SUCCESS) {
+        traceConfig(r, 0, 0, tesseraGetLastErrorMessage());
+        return r;
     }
     out = formats.handle[ranked[at].format.id];
     traceConfig(TESSERA_SUCCESS, static_cast<uint64_t>(ranked[at].format.id), ranked[at].missing, "");
@@ -945,10 +926,7 @@ TesseraResult createNativeContext(EglShared& sh, EglContext& ctx, const TesseraC
 /* Requires the context to be current on the calling thread. */
 bool queryInfo(const EglShared& sh, const EglContext& ctx, bool wantSrgb, TesseraContextInfo& info) {
     const EglFns& f = sh.api->fn;
-    GlQueryFns gl;
-    gl.getString = reinterpret_cast<decltype(gl.getString)>(f.eglGetProcAddress("glGetString"));
-    gl.getIntegerv = reinterpret_cast<decltype(gl.getIntegerv)>(f.eglGetProcAddress("glGetIntegerv"));
-    gl.getError = reinterpret_cast<decltype(gl.getError)>(f.eglGetProcAddress("glGetError"));
+    const GlQueryFns gl = loadGlQueryFns([&f](const char* n) { return f.eglGetProcAddress(n); });
     if (!queryContextInfo(gl, info))
         return false;
 
@@ -1213,21 +1191,8 @@ class EglBackend final : public Backend {
         if (TesseraResult r = rankedForRequest(c, kPbufferBit, sh, formats, ranked, why);
             r != TESSERA_SUCCESS)
             return r == TESSERA_ERROR_NO_MATCHING_CONFIG ? TESSERA_SUCCESS : r;
-        for (const RankedFormat& rf : ranked) {
-            TesseraConfigInfo info = tesseraDefaultConfigInfo();
-            info.nativeId = static_cast<uint64_t>(rf.format.id);
-            info.redBits = rf.format.red;
-            info.greenBits = rf.format.green;
-            info.blueBits = rf.format.blue;
-            info.alphaBits = rf.format.alpha;
-            info.depthBits = rf.format.depth;
-            info.stencilBits = rf.format.stencil;
-            info.samples = rf.format.samples;
-            info.flags = rf.format.floatColor ? TESSERA_FLAG_FLOAT_COLOR : 0u;
-            info.caveats = rf.format.caveats;
-            info.relaxed = rf.missing;
-            out.push_back(info);
-        }
+        for (const RankedFormat& rf : ranked)
+            out.push_back(toConfigInfo(rf));
         return TESSERA_SUCCESS;
     }
 
@@ -1246,21 +1211,9 @@ class EglBackend final : public Backend {
         void* nativeDisplay = x11Display(error, std::string());
         if (!nativeDisplay)
             return fail(TESSERA_ERROR_UNSUPPORTED, error);
-        std::shared_ptr<EglShared> sh;
-        {
-            std::lock_guard<std::mutex> lock(mutex_);
-            const auto key = std::make_pair(static_cast<uint32_t>(TESSERA_WINDOW_X11),
-                                            reinterpret_cast<std::uintptr_t>(nativeDisplay));
-            auto it = windowDisplays_.find(key);
-            if (it == windowDisplays_.end()) {
-                auto s = std::make_shared<EglShared>();
-                s->api = api;
-                if (!s->openNative(kPlatformX11, nativeDisplay, "x11", error))
-                    return fail(TESSERA_ERROR_UNSUPPORTED, error);
-                it = windowDisplays_.emplace(key, std::move(s)).first;
-            }
-            sh = it->second;
-        }
+        std::shared_ptr<EglShared> sh = windowDisplay(api, TESSERA_WINDOW_X11, nativeDisplay, error);
+        if (!sh)
+            return fail(TESSERA_ERROR_UNSUPPORTED, error);
         EglFormats formats;
         std::vector<RankedFormat> ranked;
         std::string why;
@@ -1273,10 +1226,9 @@ class EglBackend final : public Backend {
         if (withVisual.empty())
             return fail(TESSERA_ERROR_NO_MATCHING_CONFIG,
                         "no EGL config with a native visual matches the requested configuration: " + why);
-        const std::size_t at = c.configIndex != 0 ? c.configIndex - 1 : 0;
-        if (at >= withVisual.size())
-            return fail(TESSERA_ERROR_NO_MATCHING_CONFIG,
-                        "configIndex is beyond the formats that serve the request");
+        std::size_t at = 0;
+        if (TesseraResult r = configAt(c.configIndex, withVisual.size(), at); r != TESSERA_SUCCESS)
+            return r;
         out.nativeId = static_cast<uint64_t>(formats.visual[withVisual[at]->format.id]);
         out.configId = static_cast<uint64_t>(withVisual[at]->format.id);
         out.relaxed = withVisual[at]->missing;
@@ -1329,21 +1281,9 @@ class EglBackend final : public Backend {
             if (!nativeDisplay)
                 return fail(TESSERA_ERROR_UNSUPPORTED, error);
         }
-        std::shared_ptr<EglShared> sh;
-        {
-            std::lock_guard<std::mutex> lock(mutex_);
-            const auto key = std::make_pair(window.kind, reinterpret_cast<std::uintptr_t>(nativeDisplay));
-            auto it = windowDisplays_.find(key);
-            if (it == windowDisplays_.end()) {
-                auto s = std::make_shared<EglShared>();
-                s->api = api;
-                if (!s->openNative(wayland ? kPlatformWayland : kPlatformX11, nativeDisplay,
-                                   wayland ? "wayland" : "x11", error))
-                    return fail(TESSERA_ERROR_UNSUPPORTED, error);
-                it = windowDisplays_.emplace(key, std::move(s)).first;
-            }
-            sh = it->second;
-        }
+        std::shared_ptr<EglShared> sh = windowDisplay(api, window.kind, nativeDisplay, error);
+        if (!sh)
+            return fail(TESSERA_ERROR_UNSUPPORTED, error);
         return create(sh, c, shareWith, &window, out);
     }
 
@@ -1376,11 +1316,9 @@ class EglBackend final : public Backend {
                             (c.api == TESSERA_API_OPENGL_ES ? "OpenGL ES" : "desktop OpenGL") + " support");
 
         std::shared_ptr<EglContext> parent;
-        if (shareWith) {
-            parent = contextCast<EglContext>(shareWith);
-            if (!parent)
-                return fail(TESSERA_ERROR_UNSUPPORTED,
-                            "cannot share objects with a context from another backend");
+        if (TesseraResult r = shareParent(shareWith, parent); r != TESSERA_SUCCESS)
+            return r;
+        if (parent) {
             if (parent->apiEnum != apiEnum)
                 return fail(TESSERA_ERROR_INVALID_ARGUMENT,
                             "cannot share objects between OpenGL and OpenGL ES contexts");
@@ -1459,20 +1397,14 @@ class EglBackend final : public Backend {
                 std::string("the software backend found '") + ctx->info.renderer +
                     "', which is not a CPU renderer (Mesa: LIBGL_ALWAYS_SOFTWARE=1 selects llvmpipe)");
 
-        // Never negotiable, whatever the fallback policy: API, minimum version, profile.
-        if (const char* why = hardRequirementViolation(c, ctx->info))
-            return fail(TESSERA_ERROR_NO_MATCHING_CONFIG, why);
-
         if (f.eglQueryContext && sh->has("EGL_IMG_context_priority")) {
             EGLint level = 0;
             if (f.eglQueryContext(sh->dpy, ctx->ctx, kNativeContextPriorityLevel, &level))
                 ctx->info.priority = priorityFromNative(level);
         }
 
-        // Strict mode promises exactly what was asked for: verify the parts the driver may have loosened.
-        if (c.fallback == TESSERA_FALLBACK_STRICT && !contextSatisfies(c, ctx->info))
-            return fail(TESSERA_ERROR_NO_MATCHING_CONFIG,
-                        "the created context does not satisfy the strict request");
+        if (TesseraResult r = verifyContext(c, ctx->info); r != TESSERA_SUCCESS)
+            return r;
 
         // Reset polling and debug-message forwarding are bound to the context that is current right now.
         const auto glProc = [&](const char* n) -> void* { return sh->api->fn.eglGetProcAddress(n); };
@@ -1505,23 +1437,10 @@ class EglBackend final : public Backend {
     std::shared_ptr<EglShared> getShared(std::string& error,
                                          const std::string& adapterSelector = std::string()) {
         std::lock_guard<std::mutex> lock(mutex_);
-        if (!adapterSelector.empty()) {
-            auto it = adapterShared_.find(adapterSelector);
-            if (it != adapterShared_.end())
-                return it->second;
-            const EglApi* api = eglApi();
-            if (!api) {
-                error = "libEGL is not available on this system";
-                return nullptr;
-            }
-            auto s = std::make_shared<EglShared>();
-            s->api = api;
-            if (!s->open(error, false, adapterSelector))
-                return nullptr;
-            return adapterShared_.emplace(adapterSelector, std::move(s)).first->second;
-        }
-        if (shared_)
-            return shared_;
+        std::shared_ptr<EglShared>& slot =
+            adapterSelector.empty() ? shared_ : adapterShared_[adapterSelector];
+        if (slot)
+            return slot;
         const EglApi* api = eglApi();
         if (!api) {
             error = "libEGL is not available on this system";
@@ -1529,10 +1448,27 @@ class EglBackend final : public Backend {
         }
         auto s = std::make_shared<EglShared>();
         s->api = api;
-        if (!s->open(error, software_))
+        if (!s->open(error, software_, adapterSelector)) // an adapter selector never reaches "software"
             return nullptr;
-        shared_ = s;
-        return shared_;
+        slot = std::move(s);
+        return slot;
+    }
+
+    /* The display of a caller's window system connection, opened on first use. */
+    std::shared_ptr<EglShared> windowDisplay(const EglApi* api, uint32_t kind, void* nativeDisplay,
+                                             std::string& error) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        const auto key = std::make_pair(kind, reinterpret_cast<std::uintptr_t>(nativeDisplay));
+        const auto it = windowDisplays_.find(key);
+        if (it != windowDisplays_.end())
+            return it->second;
+        const bool wayland = kind == TESSERA_WINDOW_WAYLAND;
+        auto s = std::make_shared<EglShared>();
+        s->api = api;
+        if (!s->openNative(wayland ? kPlatformWayland : kPlatformX11, nativeDisplay,
+                           wayland ? "wayland" : "x11", error))
+            return nullptr;
+        return windowDisplays_.emplace(key, std::move(s)).first->second;
     }
 
     const bool software_;
