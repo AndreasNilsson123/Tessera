@@ -130,7 +130,7 @@ Everything here was implemented-but-untested, deliberately skipped, or needs som
 - [~] Soak: `nightly.yml` runs 30 min on Linux and 15 min on Windows (software GL) plus the fault sweeps. The 24 h run on real hardware and X resource / Mach port tracking are not done.
 - [~] Coexistence matrix filled in: JavaFX {d3d, es2, sw, metal} x OS x Tessera {hidden, offscreen, surfaceless, shared}. Done locally (5 Dec 2026): all four
   surface modes with d3d and sw on Windows (NVIDIA/WGL) and with es2 and sw on Linux (WSLg Mesa), JNI binding; the run checks the granted surface and, for
-  `shared`, that a texture of the group is visible. **Not done:** metal and anything on macOS, the FFM binding, a real Xorg hardware driver, CI (first run pending).
+  `shared`, that a texture of the group is visible. **Not done:** metal; on macOS only `sw`, where CGL grants every mode as surfaceless, the FFM binding, a real Xorg hardware driver, CI (first run pending).
 
 ### 10.5 Decisions only the project owner can make (these gate the 1.0 freeze)
 
@@ -488,7 +488,7 @@ Today the platform decides; the embedder should.
 - [~] **Compile-only CI for targets we cannot run**: done here with the recipe: Windows **x86** (built, and *run* under 64-bit Windows: `windows-x86`), Windows
   **ARM64** (built and linked), Linux **aarch64** (gcc cross, built and linked). `ci.yml` has `cross-linux` (aarch64, 32-bit x86 with `g++-multilib`, strict sets;
   fails rather than skips) and `cross-windows` (x86 run, ARM64 informational). **clang-cl** (16.0.5) builds through the recipe's MSVC command lines, static, shared and under `/W4 /WX` (which found an
-  unused constant), and its consumer runs. A **macOS universal** recipe test exists and has not run yet. **Not done:** MinGW-w64 (the one here is GCC 6.3, which cannot
+  unused constant), and its consumer runs. The **macOS universal** recipe test passed in CI (5 Dec 2026). **Not done:** MinGW-w64 (the one here is GCC 6.3, which cannot
   do C++17), a FreeBSD build and an Android NDK build for the EGL path; 32-bit Linux built and passed in CI (5 Dec 2026, `recipe_gcc_m32`).
 - [x] **A support table with three words, not one** (docs/sdk.md "Targets, in three words"): *tested* (a recorded run), *builds* (compiled and linked,
   never run), *untested*. Today: Windows x64 and Linux x64 tested; Windows x86 tested as far as the consumer runs (no context made); Windows ARM64 and Linux
@@ -599,7 +599,7 @@ For a platform we do not ship (a BSD, a console, an embedded Linux, a vendor's G
 | 6 | 13.4 requirements contract, RTTI decision, strict-warning job | turns "builds for me" into a stated promise | no | (**done**; decisions implemented as recommended) |
 | 7 | 13.7 recipes | only the ones CI already builds | no | (**done**) |
 | 8 | 13.5 porting guide, conformance suite, extra-backend hook | the part that enables new platforms; largest effort | no | (**done** with a template backend; a real second platform would prove it further) |
-| 9 | 13.4 cross-compile jobs (ARM64, 32-bit, MinGW, BSD, Android) | "builds" rows; cheap once the recipe exists | no | **partly done**: x86, ARM64 (Windows), aarch64 (Linux); 32-bit Linux in CI; clang-cl (Windows); macOS universal awaits its first CI run; MinGW, BSD, Android open |
+| 9 | 13.4 cross-compile jobs (ARM64, 32-bit, MinGW, BSD, Android) | "builds" rows; cheap once the recipe exists | no | **partly done**: x86, ARM64 (Windows), aarch64 (Linux); 32-bit Linux in CI; clang-cl (Windows); macOS universal in CI; MinGW, BSD, Android open |
 
 ---
 

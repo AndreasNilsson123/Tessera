@@ -243,7 +243,8 @@ if(Python3_Interpreter_FOUND)
         tessera_add_recipe_test(recipe_msvc_without_egl msvc ${_embed_native_only} --define TESSERA_WITH_EGL=0 --define TESSERA_NO_ENV)
         # clang-cl takes MSVC's command lines; its /W4 is clang's warning set, which finds what cl's does not.
         tessera_add_recipe_test(recipe_clangcl_static msvc ${_embed_default_backends} --cxx clang-cl)
-        tessera_add_recipe_test(recipe_clangcl_strict msvc ${_embed_default_backends} --cxx clang-cl --cxxflag=/W4 --cxxflag=/WX)
+        tessera_add_recipe_test(recipe_clangcl_strict msvc ${_embed_default_backends} --cxx clang-cl --cxxflag=/W4 --cxxflag=/WX
+            --cxxflag=-Wcast-function-type) # newer clang-cl has this in /W4; say it so that older ones check it too
         tessera_add_recipe_test(recipe_clangcl_shared msvc ${_embed_default_backends} --cxx clang-cl --kind shared)
     elseif(APPLE)
         tessera_add_recipe_test(recipe_clang_static clang ${_embed_default_backends})

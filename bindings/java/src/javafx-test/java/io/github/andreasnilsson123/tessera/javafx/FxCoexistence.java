@@ -62,6 +62,9 @@ public final class FxCoexistence {
 
     private static final String MODE = System.getProperty("fxtest.surface", "hidden");
     private static final ContextConfig.Surface SURFACE = surfaceOf(MODE);
+    // CGL contexts never have a drawable: on macOS every request is granted as NONE, so the surface modes do not differ there.
+    private static final ContextConfig.Surface GRANTED =
+            System.getProperty("os.name").startsWith("Mac") ? ContextConfig.Surface.NONE : SURFACE;
     // "shared" only: the context every other one shares with, and a texture made in it that they must all see.
     private static Context shareRoot;
     private static int sharedTexture;
@@ -111,8 +114,8 @@ public final class FxCoexistence {
         try (Context ctx = createRenderContext()) {
             ctx.makeCurrent();
             TesseraGL.createCapabilities();
-            if (ctx.info().surface() != SURFACE) {
-                problem("asked for a " + SURFACE + " surface, got " + ctx.info().surface());
+            if (ctx.info().surface() != GRANTED) {
+                problem("asked for a " + SURFACE + " surface, expected " + GRANTED + ", got " + ctx.info().surface());
             }
             if (shareRoot != null && (ctx.shareGroup().id() != shareRoot.shareGroup().id() || !GL11C.glIsTexture(sharedTexture))) {
                 problem("the render context does not see the share group's texture");

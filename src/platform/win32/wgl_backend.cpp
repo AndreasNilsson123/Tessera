@@ -162,8 +162,9 @@ class WglShared {
 
   private:
     template <class Fn> void get(const char* name, Fn& out) {
-        PROC p = api->getProcAddress(name);
-        out = isPlausibleProcAddress(reinterpret_cast<void*>(p)) ? reinterpret_cast<Fn>(p) : nullptr;
+        // Through void*: a direct PROC-to-Fn cast is an incompatible function-type cast to clang.
+        void* p = reinterpret_cast<void*>(api->getProcAddress(name));
+        out = isPlausibleProcAddress(p) ? reinterpret_cast<Fn>(p) : nullptr;
     }
     void resolve() {
         get("wglCreateContextAttribsARB", fn.createContextAttribs);
