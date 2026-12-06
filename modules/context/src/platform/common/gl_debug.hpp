@@ -4,7 +4,7 @@
 
 #include <functional>
 
-namespace tessera {
+namespace tessera::context {
 
 /*
  * Forwards the current context's KHR_debug messages (glDebugMessageCallback) to the Tessera log callback,
@@ -21,4 +21,4 @@ namespace tessera {
  */
 bool installGlDebugForwarder(const std::function<void*(const char*)>& getProc) noexcept;
 
-} // namespace tessera
+} // namespace tessera::context

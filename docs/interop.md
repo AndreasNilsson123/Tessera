@@ -17,7 +17,7 @@ tesseraGetNativeHandles(ctx, &h);   // h.kind says how to read h.handles[]
 They are borrowed: valid until the context is destroyed; never destroy, close or terminate them (an `EGLDisplay`/`Display*`
 is shared by all Tessera contexts of the backend). Extension functions come from `tesseraGetProcAddress`.
 
-**Worked example, Linux (tested):** `tests/test_eglimage.cpp` hands a texture from one Tessera context to another that shares
+**Worked example, Linux (tested):** `modules/context/tests/test_eglimage.cpp` hands a texture from one Tessera context to another that shares
 nothing with it, through an `EGLImage` (`EGL_KHR_gl_texture_2D_image` + `GL_OES_EGL_image`), using only the EGL handles and
 `tesseraGetProcAddress`; the second context reads the colour the first rendered, and sees later changes (same memory). Passes on
 Mesa D3D12 and llvmpipe. `tesseraGetProcAddress` resolves `egl*` names on the EGL backend too (it used to refuse everything but
@@ -25,7 +25,7 @@ Mesa D3D12 and llvmpipe. `tesseraGetProcAddress` resolves `egl*` names on the EG
 dma-buf export/import is not tested: the Mesa drivers available here do not offer `EGL_MESA_image_dma_buf_export` /
 `EGL_EXT_image_dma_buf_import`.
 
-**Worked example, Windows (tested):** `tests/test_dxinterop.cpp` shares a Direct3D 11 texture with OpenGL using
+**Worked example, Windows (tested):** `modules/context/tests/test_dxinterop.cpp` shares a Direct3D 11 texture with OpenGL using
 `WGL_NV_DX_interop2` (`wglDXOpenDeviceNV`, `wglDXRegisterObjectNV`, lock/unlock), has OpenGL clear it, and reads the colour
 back through D3D11. Pick the D3D11 adapter that is the same GPU as the context (the test matches by vendor id).
 

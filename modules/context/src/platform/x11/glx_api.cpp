@@ -10,7 +10,7 @@
 #include "core/build_config.hpp"
 #include "core/log.hpp"
 
-namespace tessera::x11 {
+namespace tessera::context::x11 {
 namespace {
 
 template <class Fn> bool load(const DynamicLibrary& lib, const char* name, Fn& out) noexcept {
@@ -195,4 +195,4 @@ void GlxForeignOps::restore(const State& s) noexcept {
     }
 }
 
-} // namespace tessera::x11
+} // namespace tessera::context::x11

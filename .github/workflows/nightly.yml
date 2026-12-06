@@ -54,7 +54,7 @@ jobs:
         run: |
           for t in fuzz_api fuzz_glversion; do
             mkdir -p "corpus/$t"
-            ./build/fuzz/tests/$t -max_total_time=600 -timeout=20 "corpus/$t" "tests/fuzz/corpus/$t"
+            ./build/fuzz/tests/$t -max_total_time=600 -timeout=20 "corpus/$t" "modules/context/tests/fuzz/corpus/$t"
           done
       - uses: actions/upload-artifact@v4
         if: always()

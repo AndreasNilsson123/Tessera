@@ -4,7 +4,7 @@
 
 #include <tessera/tessera.h>
 
-namespace tessera {
+namespace tessera::context {
 
 void setLogCallback(TesseraLogCallback callback, void* userData) noexcept;
 
@@ -14,4 +14,4 @@ __attribute__((format(printf, 2, 3)))
 #endif
 void logf(int32_t level, const char* fmt, ...) noexcept;
 
-} // namespace tessera
+} // namespace tessera::context

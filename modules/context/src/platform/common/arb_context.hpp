@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-namespace tessera {
+namespace tessera::context {
 
 /*
  * Context-creation attribute negotiation shared by the backends that expose the ARB_create_context
@@ -72,4 +72,4 @@ struct FormatAttempt {
 std::vector<FormatAttempt> formatAttempts(int samples, bool srgb, bool strict,
                                           const std::vector<uint32_t>& giveUp = {});
 
-} // namespace tessera
+} // namespace tessera::context

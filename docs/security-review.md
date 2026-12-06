@@ -2,7 +2,7 @@
 
 A self-review by the author of the code, **not** an independent audit. Scope: everything that crosses the library boundary or
 reads from outside the process's own data. Method: read every public entry point and every use of `memcpy`/`getenv`/format
-functions/numeric parsing (`grep`), then fuzz the result (`tests/test_fuzz.cpp`, under ASan/UBSan/TSan).
+functions/numeric parsing (`grep`), then fuzz the result (`modules/context/tests/test_fuzz.cpp`, under ASan/UBSan/TSan).
 
 ## Boundary rules (and where they hold)
 

@@ -8,7 +8,7 @@
 #include "boundary.hpp"
 #include "build_config.hpp"
 
-namespace tessera {
+namespace tessera::context {
 namespace {
 
 uint32_t compiledBackends() {
@@ -115,28 +115,28 @@ void describeTarget(char (&out)[32]) {
 }
 
 } // namespace
-} // namespace tessera
+} // namespace tessera::context
 
 extern "C" {
 
 TESSERA_API TesseraResult TESSERA_CALL tesseraGetBuildInfo(TesseraBuildInfo* outInfo) {
-    return tessera::guarded([&]() -> TesseraResult {
+    return tessera::context::guarded([&]() -> TesseraResult {
         if (!outInfo)
-            return tessera::fail(TESSERA_ERROR_INVALID_ARGUMENT, "outInfo is NULL");
+            return tessera::context::fail(TESSERA_ERROR_INVALID_ARGUMENT, "outInfo is NULL");
         const uint32_t callerSize = outInfo->structSize;
         if (callerSize < sizeof(uint32_t) * 2)
-            return tessera::fail(TESSERA_ERROR_INVALID_ARGUMENT, "outInfo->structSize not set");
+            return tessera::context::fail(TESSERA_ERROR_INVALID_ARGUMENT, "outInfo->structSize not set");
         TesseraBuildInfo full = tesseraDefaultBuildInfo();
         full.versionMajor = TESSERA_VERSION_MAJOR;
         full.versionMinor = TESSERA_VERSION_MINOR;
         full.versionPatch = TESSERA_VERSION_PATCH;
         full.abiVersion = TESSERA_ABI_VERSION;
-        full.backends = tessera::compiledBackends();
-        full.flags = tessera::buildFlags();
-        full.features = tessera::compiledFeatures();
-        full.cxxStandard = tessera::cxxStandard();
-        tessera::describeCompiler(full.compiler);
-        tessera::describeTarget(full.target);
+        full.backends = tessera::context::compiledBackends();
+        full.flags = tessera::context::buildFlags();
+        full.features = tessera::context::compiledFeatures();
+        full.cxxStandard = tessera::context::cxxStandard();
+        tessera::context::describeCompiler(full.compiler);
+        tessera::context::describeTarget(full.target);
         // Write at most what the caller's (possibly older or newer) struct can hold.
         const uint32_t n = callerSize < sizeof full ? callerSize : static_cast<uint32_t>(sizeof full);
         full.structSize = callerSize;

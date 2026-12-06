@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Tessera contributors
-"""Checks cmake/sources.json, the one list of Tessera's source files (ROADMAP 13.1).
+"""Checks modules/context/cmake/sources.json, the one list of Tessera's source files (ROADMAP 13.1).
 
 A vendored or SDK copy that is missing one file builds without a backend (or fails far from the cause), so the manifest must be
-exactly the contents of src/ and include/:
+exactly the contents of modules/context/src/ and modules/context/include/:
 
-  * every file under src/ and include/ is listed once (except .gitkeep), nothing listed is missing on disk;
+  * every file under modules/context/src/ and modules/context/include/ is listed once (except .gitkeep), nothing listed is missing on disk;
   * compile units (.c/.cpp) are listed as "sources", headers and data as "files";
-  * every quoted #include in a listed file resolves to a listed file (relative to the including file, to src/ or to include/);
-  * the schema is what cmake/TesseraSources.cmake and the SDK generator expect.
+  * every quoted #include in a listed file resolves to a listed file (relative to the including file, to modules/context/src/ or to modules/context/include/);
+  * the schema is what modules/context/cmake/TesseraSources.cmake and the SDK generator expect.
 
   check-sources.py [--root DIR]     check a tree (default: this repository)
   check-sources.py --self-test      mutate a temporary copy and require each mutation to be reported
@@ -27,7 +27,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_ROOT = os.path.dirname(HERE)
-MANIFEST = os.path.join("cmake", "sources.json")
+MANIFEST = os.path.join("modules", "context", "cmake", "sources.json")
 WHEN_VALUES = {"any", "windows", "unix", "apple"}
 COMPILE_EXT = (".c", ".cpp", ".cc", ".cxx", ".mm", ".m")
 IGNORED_NAMES = {".gitkeep"}
@@ -145,7 +145,7 @@ def self_test():
     with tempfile.TemporaryDirectory() as tmp:
         base = os.path.join(tmp, "base")
         os.makedirs(base)
-        for top in ("modules/context/src", "modules/context/include", "cmake"):
+        for top in ("modules/context/src", "modules/context/include", "modules/context/cmake"):
             os.makedirs(os.path.dirname(os.path.join(base, top)), exist_ok=True)
             shutil.copytree(os.path.join(DEFAULT_ROOT, top), os.path.join(base, top))
 
@@ -199,7 +199,7 @@ def self_test():
         def wrong_version(work):
             edit_manifest(work, lambda d: d.update(manifest_version=2))
 
-        mutate("a new file under src/ that is not listed", unlisted_file, "is not listed")
+        mutate("a new file under modules/context/src/ that is not listed", unlisted_file, "is not listed")
         mutate("a listed file removed from disk", missing_file, "does not exist")
         mutate("a file listed in two components", duplicate, "listed twice")
         mutate("an unknown platform token", bad_when, "'when' must be")
@@ -244,7 +244,7 @@ def main(argv):
         print(f"{len(problems)} problem(s)")
         return 1
     n = len(listed_files(load(root)))
-    print(f"sources: {n} files, manifest matches src/ and include/")
+    print(f"sources: {n} files, manifest matches modules/context/src/ and modules/context/include/")
     return 0
 
 

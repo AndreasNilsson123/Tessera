@@ -48,7 +48,7 @@ The owner picked all four blocks for the first round; splitting them into three 
 
 ## Enforcement (proposed)
 
-- Each module declares its dependencies in one place (`modules/<name>/module.json`: name, layer, depends, cpu-only flag, source manifest, extra files; JSON, like `cmake/sources.json`, so Python and CMake both read it).
+- Each module declares its dependencies in one place (`modules/<name>/module.json`: name, layer, depends, cpu-only flag, source manifest, extra files; JSON, like `modules/context/cmake/sources.json`, so Python and CMake both read it).
 - A CI check fails when a `cpu-only` module includes a GL/Tessera header or links anything outside its declared dependencies.
 - The SDK export reads the same declarations: asking for `culling` pulls in `math` and nothing else.
 - Every module is built and tested alone from an empty directory (as `sdk-smoke.py` does for Tessera today).
@@ -267,3 +267,25 @@ run on Linux or macOS.
 
 Also fixed after the E1 CI run: gcc `maybe-uninitialized` in the math test, MSVC C4723 in `tmRayAabb` callers, clang-format on the new
 modules, and `module-smoke.py` reading ctest's summary on macOS (it prints "100% tests passed out of N" there).
+
+## Context as a module (done)
+
+Tessera, the context module, now lives in `modules/context/` the way every other module does: `include/`, `src/`, `cmake/` (the source
+manifest, the CMake that reads it, the embed entry point, `build-recipe.py`), `tests/`, `tools/diag/`, `porting/` and its own
+`CMakeLists.txt`. Nothing of its code or ABI changed; the public include path is still `<tessera/tessera.h>`.
+
+- **The top-level `CMakeLists.txt`** only declares what every module shares (CTest, `TESSERA_BUILD_TESTS`, `TESSERA_WARNINGS_AS_ERRORS`,
+  `TESSERA_SANITIZE`), adds every module under `modules/`, and configures CPack. `scripts/CMakeLists.txt` registers the checks of the
+  repository itself (module layout, the SDK generator, release scripts, per-module export smoke tests).
+- **The exporter has one path for the build:** the archive of any set of modules carries the repository's own top-level
+  `CMakeLists.txt` (it adds whichever modules are present), so the generated top-level file is gone. The README text still differs
+  between the Tessera-only archive and a subset.
+- **Build directories keep their names** (`build/<preset>/tests`, `tools/diag`, `bindings/java`; the library is still written to the top
+  of the build tree) so that CI and scripts did not change.
+- **Embedders:** the documented entry points moved with the files: `include(<sdk>/modules/context/cmake/tessera-embed.cmake)` and
+  `python <sdk>/modules/context/cmake/build-recipe.py`. `add_subdirectory(<sdk>)` is unchanged.
+- **Stayed at the top level:** `bindings/` (language bindings), `docs/`, `packaging/`, `scripts/`.
+- **Namespaces:** `tessera` is the root of the C++ namespaces and each module has its own below it: the context library's internals are
+  `tessera::context` (and `tessera::context::win32`, `::x11`, `::egl`, `::cgl`, `::crossapi`), the culling module's are `tessera::cull`;
+  math is a C header and has none. The C ABIs (`tessera*`, `tcull*`, `tm*`) are unchanged. `-Dtessera=<prefix>tessera` still renames the
+  root, so a prefixed build gets `<prefix>tessera::context`. An extra backend now declares `tessera::context::registerExtraBackends()`.

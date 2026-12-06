@@ -19,7 +19,7 @@
 #include <string>
 #include <thread>
 
-namespace tessera::win32 {
+namespace tessera::context::win32 {
 
 /*
  * One private thread that owns every hidden window Tessera creates, and pumps their messages.
@@ -82,4 +82,4 @@ class WindowHost {
     HINSTANCE hinstance_ = nullptr;
 };
 
-} // namespace tessera::win32
+} // namespace tessera::context::win32

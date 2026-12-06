@@ -14,6 +14,7 @@
 #define TCULL_WITH_BVH 1
 #endif
 
+namespace tessera::cull {
 namespace {
 
 constexpr uint32_t kKnownTests = TCULL_TEST_FRUSTUM | TCULL_TEST_DISTANCE | TCULL_TEST_SIZE;
@@ -248,6 +249,9 @@ TcullResult readBounds(const tmAabb* bounds, uint32_t count) {
 #endif // TCULL_WITH_BVH
 
 } // namespace
+} // namespace tessera::cull
+
+using namespace tessera::cull;
 
 struct TcullBvhImpl {
 #if TCULL_WITH_BVH

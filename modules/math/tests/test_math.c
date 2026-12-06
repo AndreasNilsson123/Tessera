@@ -294,8 +294,8 @@ static void test_quat(void) {
         NEAR(tmQuatDot(o, o), 1.0, 1e-6);
     }
     for (i = 0; i < 200; ++i) { /* compose / decompose */
-        tmVec3 t = rvec(-5, 5), s = rvec(0.3f, 3.0f), t2, s2;
-        tmQuat q = rquat(), q2;
+        tmVec3 t = rvec(-5, 5), s = rvec(0.3f, 3.0f), t2 = t, s2 = s;
+        tmQuat q = rquat(), q2 = q;
         tmMat4 m, m2;
         int k;
         if (i % 4 == 0)

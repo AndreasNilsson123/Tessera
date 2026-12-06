@@ -7,7 +7,7 @@
 #include <cstring>
 #include <vector>
 
-namespace tessera {
+namespace tessera::context {
 
 #if TESSERA_WITH_TRACE
 
@@ -99,4 +99,4 @@ int traceCopy(TesseraAttempt*, int) noexcept {
 
 #endif // TESSERA_WITH_TRACE
 
-} // namespace tessera
+} // namespace tessera::context

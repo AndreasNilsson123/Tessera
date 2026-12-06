@@ -6,7 +6,7 @@
 #include <cstdio>
 #include <mutex>
 
-namespace tessera {
+namespace tessera::context {
 namespace {
 struct LogState {
     std::mutex mutex;
@@ -50,10 +50,10 @@ void logf(int32_t level, const char* fmt, ...) noexcept {
     cb(level, buffer, ud); // called without any lock held
 }
 
-} // namespace tessera
+} // namespace tessera::context
 
 extern "C" {
 TESSERA_API void TESSERA_CALL tesseraSetLogCallback(TesseraLogCallback callback, void* userData) {
-    tessera::setLogCallback(callback, userData);
+    tessera::context::setLogCallback(callback, userData);
 }
 }

@@ -14,7 +14,7 @@
 #include <dlfcn.h>
 #endif
 
-namespace tessera {
+namespace tessera::context {
 
 #if defined(_WIN32)
 
@@ -118,4 +118,4 @@ void DynamicLibrary::close() noexcept {
 
 #endif
 
-} // namespace tessera
+} // namespace tessera::context

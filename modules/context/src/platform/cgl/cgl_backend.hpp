@@ -6,7 +6,7 @@
 
 #include "core/backend.hpp"
 
-namespace tessera::cgl {
+namespace tessera::context::cgl {
 
 /*
  * macOS backend over CGL: drawable-less contexts for rendering into framebuffer objects. CGL needs no window,
@@ -16,4 +16,4 @@ namespace tessera::cgl {
  */
 std::shared_ptr<Backend> makeCglBackend();
 
-} // namespace tessera::cgl
+} // namespace tessera::context::cgl

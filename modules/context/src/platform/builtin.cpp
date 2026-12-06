@@ -21,10 +21,10 @@
 #include "win32/wgl_backend.hpp"
 #endif
 #if defined(TESSERA_EXTRA_BACKENDS_HEADER)
-#include TESSERA_EXTRA_BACKENDS_HEADER // declares tessera::registerExtraBackends (docs/porting.md)
+#include TESSERA_EXTRA_BACKENDS_HEADER // declares tessera::context::registerExtraBackends (docs/porting.md)
 #endif
 
-namespace tessera {
+namespace tessera::context {
 namespace {
 
 /*
@@ -114,4 +114,4 @@ void registerBuiltinBackends(std::vector<std::shared_ptr<Backend>>& out, std::sh
     applyBackendSelection(out, byNameOnly);
 }
 
-} // namespace tessera
+} // namespace tessera::context

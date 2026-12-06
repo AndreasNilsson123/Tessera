@@ -21,7 +21,7 @@
  */
 #define TESSERA_BACKEND_API_VERSION 1
 
-namespace tessera {
+namespace tessera::context {
 
 /* A native context owned by a backend. Destruction releases the native resources. */
 class ContextObject {
@@ -204,4 +204,4 @@ class Backend {
     }
 };
 
-} // namespace tessera
+} // namespace tessera::context

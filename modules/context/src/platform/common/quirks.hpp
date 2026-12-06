@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-namespace tessera {
+namespace tessera::context {
 
 /*
  * Driver quirks (ROADMAP 12.3, ADR 0020): a table of known driver behaviours and what Tessera does about
@@ -69,4 +69,4 @@ bool quirkMatches(const QuirkEntry& entry, const DriverIdentity& identity);
 void parseQuirkSwitches(const std::string& value, bool& allOff, std::vector<std::string>& disabled,
                         std::vector<std::string>& forced);
 
-} // namespace tessera
+} // namespace tessera::context

@@ -6,7 +6,7 @@
 
 #include <cstdint>
 
-namespace tessera {
+namespace tessera::context {
 
 /* GLX_EXT_context_priority and EGL_IMG_context_priority use the same attribute and values. */
 constexpr int kNativeContextPriorityLevel = 0x3100; // *_CONTEXT_PRIORITY_LEVEL_{EXT,IMG}
@@ -42,4 +42,4 @@ inline uint32_t priorityFromNative(int native) noexcept {
     }
 }
 
-} // namespace tessera
+} // namespace tessera::context

@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-namespace tessera::win32 {
+namespace tessera::context::win32 {
 
 /* A display adapter as DXGI reports it. */
 struct AdapterInfo {
@@ -63,4 +63,4 @@ const AdapterInfo* identifyServing(const std::vector<AdapterInfo>& all, const ch
  * exists. Returns the one-line advice (what a host can do), or "" when there is nothing to say. Pure. */
 std::string hybridAdvisory(const std::vector<AdapterInfo>& all, const char* vendor, const char* renderer);
 
-} // namespace tessera::win32
+} // namespace tessera::context::win32

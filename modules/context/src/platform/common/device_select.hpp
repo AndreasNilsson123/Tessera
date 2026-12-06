@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-namespace tessera {
+namespace tessera::context {
 
 /* What the EGL backend learns about one EGL device (eglQueryDevicesEXT order). Empty / false = not exposed.
  */
@@ -250,4 +250,4 @@ inline bool eglSelectorFromAdapterId(const std::string& id, std::string& selecto
     return false;
 }
 
-} // namespace tessera
+} // namespace tessera::context

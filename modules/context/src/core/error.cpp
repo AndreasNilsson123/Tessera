@@ -7,7 +7,7 @@
 #include <cstddef>
 #include <cstring>
 
-namespace tessera {
+namespace tessera::context {
 namespace {
 // Fixed buffer: no allocation, so recording an error can never itself fail or throw.
 constexpr std::size_t kMaxMessage = 512;
@@ -28,12 +28,12 @@ const char* lastErrorPtr() noexcept {
     return t_lastError;
 }
 
-} // namespace tessera
+} // namespace tessera::context
 
 extern "C" {
 
 TESSERA_API const char* TESSERA_CALL tesseraGetLastErrorMessage(void) {
-    return tessera::lastErrorPtr();
+    return tessera::context::lastErrorPtr();
 }
 
 TESSERA_API const char* TESSERA_CALL tesseraResultString(TesseraResult result) {

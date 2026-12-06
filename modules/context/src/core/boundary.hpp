@@ -13,7 +13,7 @@
 
 #include "error.hpp"
 
-namespace tessera {
+namespace tessera::context {
 
 /*
  * Every extern "C" entry point that can fail runs its body through guarded(), so no C++ exception can
@@ -78,4 +78,4 @@ TesseraResult copyArray(T* out, int32_t capacity, const std::vector<T>& all, std
     return TESSERA_SUCCESS;
 }
 
-} // namespace tessera
+} // namespace tessera::context

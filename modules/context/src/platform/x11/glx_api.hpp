@@ -6,7 +6,7 @@
 #include "core/library.hpp"
 #include "x11_types.hpp"
 
-namespace tessera::x11 {
+namespace tessera::context::x11 {
 
 /*
  * libX11 + libGL, loaded at run time. Created on first use and intentionally never freed: other components
@@ -66,4 +66,4 @@ struct GlxForeignOps {
 
 using ForeignContextGuard = ScopedForeignState<GlxForeignOps>;
 
-} // namespace tessera::x11
+} // namespace tessera::context::x11

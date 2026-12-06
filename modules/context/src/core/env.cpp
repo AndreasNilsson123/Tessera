@@ -4,7 +4,7 @@
 
 #include <cstdlib>
 
-namespace tessera {
+namespace tessera::context {
 
 bool readEnv(const char* name, std::string& out) {
     out.clear();
@@ -43,4 +43,4 @@ bool envIsSet(const char* name) {
 #endif
 }
 
-} // namespace tessera
+} // namespace tessera::context

@@ -10,7 +10,7 @@
 #include "core/env.hpp"
 #include "core/log.hpp"
 
-namespace tessera::egl {
+namespace tessera::context::egl {
 namespace {
 
 template <class Fn> bool load(const DynamicLibrary& lib, const char* name, Fn& out) noexcept {
@@ -176,4 +176,4 @@ ScopedBindApi::~ScopedBindApi() {
         api_.fn.eglBindAPI(previous_);
 }
 
-} // namespace tessera::egl
+} // namespace tessera::context::egl

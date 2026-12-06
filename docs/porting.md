@@ -12,10 +12,10 @@ a console, a vendor's GPU driver), or if you need a backend of your own next to 
 
 ## The shortest path
 
-1. Copy `porting/null_backend/` (a complete backend that talks to no driver) into your tree and rename it.
+1. Copy `modules/context/porting/null_backend/` (a complete backend that talks to no driver) into your tree and rename it.
 2. Replace the places marked `PORT:` with the calls of your platform's GL API. There are about a dozen.
 3. Build Tessera with your backend added, using the three variables below.
-4. Run the conformance suite (`porting/conformance/tessera_conformance.c`) against it. It passes, or you document each skip.
+4. Run the conformance suite (`modules/context/porting/conformance/tessera_conformance.c`) against it. It passes, or you document each skip.
 
 The null backend already passes the suite, and so does the build described in step 3 with the null backend as the only backend
 (`ctest -R extra_backend`, which is the same flow as yours with nothing of your own in it). A port therefore starts from something that
@@ -27,7 +27,7 @@ Three variables (CMake: root build or `tessera-embed.cmake`; by hand: `-D` and y
 
 | Variable | Meaning |
 |---|---|
-| `TESSERA_EXTRA_BACKENDS_HEADER` | the **file name** of a header of yours. It declares `void tessera::registerExtraBackends(std::vector<std::shared_ptr<tessera::Backend>>& out);` |
+| `TESSERA_EXTRA_BACKENDS_HEADER` | the **file name** of a header of yours. It declares `void tessera::context::registerExtraBackends(std::vector<std::shared_ptr<tessera::context::Backend>>& out);` |
 | `TESSERA_EXTRA_SOURCES` | absolute paths of the sources that implement it and your backend |
 | `TESSERA_EXTRA_INCLUDE_DIRS` | where to find that header and your backend's own headers |
 
@@ -37,13 +37,13 @@ set(TESSERA_WITH_EGL OFF)
 set(TESSERA_EXTRA_BACKENDS_HEADER my_backends.hpp)
 set(TESSERA_EXTRA_SOURCES "${CMAKE_CURRENT_LIST_DIR}/my_backend.cpp" "${CMAKE_CURRENT_LIST_DIR}/my_backends.cpp")
 set(TESSERA_EXTRA_INCLUDE_DIRS "${CMAKE_CURRENT_LIST_DIR}")
-include(third_party/tessera/cmake/tessera-embed.cmake)
+include(third_party/tessera/modules/context/cmake/tessera-embed.cmake)
 ```
 
 `registerExtraBackends` is called once per `tesseraInit`, after the built-in backends are registered; what it appends comes after them in
 the default order, and is named by `TESSERA_BACKEND` / `TESSERA_DEFAULT_BACKENDS` like any other (`name()` is the name). The header starts
 with `static_assert(TESSERA_BACKEND_API_VERSION == 1, "...")`, so that a Tessera with another interface refuses to compile it
-(`tests/extra_backend/extra_backends.hpp` is the smallest example). `tesseraGetBuildInfo` reports `TESSERA_BUILD_FLAG_EXTRA_BACKENDS`.
+(`modules/context/tests/extra_backend/extra_backends.hpp` is the smallest example). `tesseraGetBuildInfo` reports `TESSERA_BUILD_FLAG_EXTRA_BACKENDS`.
 
 ## The two classes
 
@@ -68,7 +68,7 @@ Each line is something the core relies on. The ADR says why.
   created, nothing left current, nothing logged as an error). A backend that was the right one but could not do it says something else.
 - [ ] `NO_MATCHING_CONFIG` for a request the platform cannot meet: no format has these bits, the version is newer than offered, a context
   flag cannot be honoured in strict mode. `PLATFORM` for a native call that failed. `OUT_OF_MEMORY` for that. **Every failure sets the
-  last-error message** (`tessera::fail(code, text)`), and the text says what and why; a code alone is a bug.
+  last-error message** (`tessera::context::fail(code, text)`), and the text says what and why; a code alone is a bug.
 - [ ] Never let an exception out of a `noexcept` method, and never let one out of a C entry point (the core's `guarded()` catches what a
   `Backend` method throws, but a port should not rely on it).
 
@@ -119,7 +119,7 @@ Each line is something the core relies on. The ADR says why.
 ## Reading a complete backend: CGL
 
 The macOS backend (`modules/context/src/platform/cgl/`) is the best worked example: a **complete** backend that is also compiled and tested on every other
-platform, against a fake library (`tests/fake_cgl.cpp`, `tests/test_cgl_fake.cpp`), so a port can do the same and be tested before it has a
+platform, against a fake library (`modules/context/tests/fake_cgl.cpp`, `modules/context/tests/test_cgl_fake.cpp`), so a port can do the same and be tested before it has a
 machine to run on.
 
 | File | What it is |
@@ -127,16 +127,16 @@ machine to run on.
 | `cgl_types.hpp` | the slice of the native API the backend uses, declared by hand, so that building needs no platform headers |
 | `cgl_api.hpp/.cpp` | loads the library at run time (`DynamicLibrary`), resolves the entry points, and says what "the caller's current context" is (`CglForeignOps`) |
 | `cgl_backend.hpp/.cpp` | `CglContext : ContextObject` and the `Backend`: negotiation, creation, sharing, adapters |
-| `tests/fake_cgl.cpp` | a library that exports the same entry points and fails on demand |
+| `modules/context/tests/fake_cgl.cpp` | a library that exports the same entry points and fails on demand |
 
 ## Testing it
 
-* **The conformance suite** (`porting/conformance/tessera_conformance.c`): one C file, public API only. It runs against whatever backends
+* **The conformance suite** (`modules/context/porting/conformance/tessera_conformance.c`): one C file, public API only. It runs against whatever backends
   the library contains, one at a time (`--backend NAME` for one of yours), prints a line per check and writes JSON with `--json FILE`
   (the shape `tessera-diag --json` writes: a `backends` array, each with its `checks`). Compile it against your build:
 
   ```sh
-  cc -std=c99 -Iinclude -DTESSERA_STATIC porting/conformance/tessera_conformance.c libtessera.a -lstdc++ -ldl -pthread -o conformance
+  cc -std=c99 -Iinclude -DTESSERA_STATIC modules/context/porting/conformance/tessera_conformance.c libtessera.a -lstdc++ -ldl -pthread -o conformance
   ./conformance --backend myplatform --json result.json
   ```
 
@@ -147,7 +147,7 @@ machine to run on.
   rules (`WRONG_THREAD`, destroy while current); sharing and the share group; swap interval, swap, swap control; null, zero and stale
   arguments; `tesseraProbe` and the attempt trace; the pool; 40 creates and destroys in a row; and, in a build with `TESSERA_TEST_HOOKS`,
   loss and recreation.
-* **What it cannot do**, and a port writes for itself (each shipped backend has them in `tests/test_<backend>.cpp`): that the caller's native
+* **What it cannot do**, and a port writes for itself (each shipped backend has them in `modules/context/tests/test_<backend>.cpp`): that the caller's native
   current context survives everything Tessera does, with a context made through *your platform's own* API; that a context renders;
   and the fault sweep, where each native call fails in turn (use a fake library, as CGL does).
 * A backend is **working** when the suite passes or each skip is documented, and its own tests cover the three things above.

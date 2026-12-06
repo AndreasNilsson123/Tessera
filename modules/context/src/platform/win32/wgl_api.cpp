@@ -7,7 +7,7 @@
 #include "core/log.hpp"
 #include <tessera/tessera.h>
 
-namespace tessera::win32 {
+namespace tessera::context::win32 {
 namespace {
 
 template <class Fn> bool load(const DynamicLibrary& lib, const char* name, Fn& out) noexcept {
@@ -93,4 +93,4 @@ std::string describeWin32Error(const char* prefix, DWORD code) {
     return text;
 }
 
-} // namespace tessera::win32
+} // namespace tessera::context::win32

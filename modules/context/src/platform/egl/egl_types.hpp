@@ -9,7 +9,7 @@
 
 #include <cstdint>
 
-namespace tessera::egl {
+namespace tessera::context::egl {
 
 using EGLint = int32_t;
 using EGLBoolean = unsigned int;
@@ -96,4 +96,4 @@ struct EglFns {
                                           EGLint*) = nullptr; // EGL_EXT_device_persistent_id
 };
 
-} // namespace tessera::egl
+} // namespace tessera::context::egl

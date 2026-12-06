@@ -15,7 +15,7 @@
 #define TESSERA_GLCALL
 #endif
 
-namespace tessera {
+namespace tessera::context {
 
 /* The three core GL entry points needed to describe a context. Resolved by the backend. */
 struct GlQueryFns {
@@ -83,4 +83,4 @@ TesseraResult verifyContext(const TesseraContextConfig& requested, const Tessera
 /* Strict-mode check: does `info` (including its pixel-format fields) honour everything in `requested`? */
 bool contextSatisfies(const TesseraContextConfig& requested, const TesseraContextInfo& info) noexcept;
 
-} // namespace tessera
+} // namespace tessera::context

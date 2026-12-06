@@ -16,7 +16,7 @@
 
 #include <cstdint>
 
-namespace tessera::cgl {
+namespace tessera::context::cgl {
 
 using CGLError = int32_t;
 using GLint = int32_t;
@@ -77,4 +77,4 @@ struct CglFns {
     const char* (*CGLErrorString)(CGLError) = nullptr;
 };
 
-} // namespace tessera::cgl
+} // namespace tessera::context::cgl

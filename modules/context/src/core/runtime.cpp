@@ -19,7 +19,7 @@
 #include "thread_affinity.hpp"
 #include "trace.hpp"
 
-namespace tessera {
+namespace tessera::context {
 
 namespace {
 // The Tessera context this thread last made current. Validated through the handle table (or the
@@ -1115,4 +1115,4 @@ TesseraResult Runtime::shareGroupInfo(TesseraContext handle, TesseraShareGroupIn
     return TESSERA_SUCCESS;
 }
 
-} // namespace tessera
+} // namespace tessera::context

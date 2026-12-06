@@ -15,7 +15,7 @@ any release. The C ABI is described in [abi-policy.md](abi-policy.md).
 
 ## The list of source files
 
-`cmake/sources.json` is the one list of files. The root `CMakeLists.txt`, `cmake/tessera-embed.cmake` and
+`modules/context/cmake/sources.json` is the one list of files. `modules/context/CMakeLists.txt`, `modules/context/cmake/tessera-embed.cmake` and
 `scripts/check-sources.py` all read it; nothing else lists files. It groups them into components (`core`, `wgl`, `glx`, `egl`,
 `cross_api`, `cgl`) and says which platforms each one is built for:
 
@@ -60,14 +60,14 @@ you want any of that: `TESSERA_BUILD_SHARED`, `TESSERA_BUILD_TESTS`, `TESSERA_BU
 
 ```cmake
 project(my_app C CXX)
-include(third_party/tessera/cmake/tessera-embed.cmake)
+include(third_party/tessera/modules/context/cmake/tessera-embed.cmake)
 target_link_libraries(my_app PRIVATE Tessera::tessera)
 ```
 
 This builds only the library from the manifest. No options are read except `TESSERA_EMBED_WARNINGS=ON` (use Tessera's own
 warning flags; default off so your build log stays yours).
 
-**With no CMake at all**: `python cmake/build-recipe.py` reads the manifest and prints the exact compiler lines for MSVC, gcc or clang
+**With no CMake at all**: `python modules/context/cmake/build-recipe.py` reads the manifest and prints the exact compiler lines for MSVC, gcc or clang
 (see "Without CMake" below).
 
 In the CMake cases Tessera's language level (C++17), PIC and hidden-symbol settings are properties of Tessera's own targets.
@@ -105,7 +105,7 @@ a request only that backend could serve fails with `UNSUPPORTED`.
 ```cmake
 set(TESSERA_WITH_GLX OFF)                 # a product that only ever runs on Wayland/EGL, say
 set(TESSERA_NO_ENV ON)
-include(third_party/tessera/cmake/tessera-embed.cmake)
+include(third_party/tessera/modules/context/cmake/tessera-embed.cmake)
 ```
 
 `tesseraGetBuildInfo()` (and `tessera-diag`) says what a given library contains: the backends, the optional features, whether the
@@ -149,7 +149,7 @@ A named library that cannot be loaded is **not** replaced by the system's: the b
 set(TESSERA_NO_ENV ON)
 set(TESSERA_DEFAULT_BACKENDS egl)
 set(TESSERA_DEFAULT_EGL_LIBRARY "${CMAKE_CURRENT_LIST_DIR}/angle/libEGL.dll")  # absolute, forward slashes
-include(third_party/tessera/cmake/tessera-embed.cmake)
+include(third_party/tessera/modules/context/cmake/tessera-embed.cmake)
 ```
 
 ### Symbol prefix: two copies in one process
@@ -162,7 +162,7 @@ passes it on: `TESSERA_SYMBOL_PREFIX` is a public compile definition), and the h
 ```cmake
 set(TESSERA_EMBED_TARGET tessera_mine)         # a name of your own, so that two copies can coexist in one project
 set(TESSERA_SYMBOL_PREFIX acme_)
-include(third_party/tessera/cmake/tessera-embed.cmake)
+include(third_party/tessera/modules/context/cmake/tessera-embed.cmake)
 target_link_libraries(my_app PRIVATE Tessera::tessera_mine)
 ```
 
@@ -182,10 +182,10 @@ context current. It found one real collision on the way: the Windows window-clas
 
 All three are built by CI, from this checkout and from the archive:
 
-1. **Static into a program** (`tests/embed`, the default of `tessera-embed.cmake`): the C API is not exported; hidden symbols.
-2. **Static into a shared library of yours, nothing exported** (`tests/prefix`, the plugin): the library's symbols are hidden, so another
+1. **Static into a program** (`modules/context/tests/embed`, the default of `tessera-embed.cmake`): the C API is not exported; hidden symbols.
+2. **Static into a shared library of yours, nothing exported** (`modules/context/tests/prefix`, the plugin): the library's symbols are hidden, so another
    copy in the program does not see them even without a prefix; use a prefix when the symbols are visible.
-3. **Static into a shared library that offers the C API itself** (`tests/reexport`): set `TESSERA_EMBED_REEXPORT` (it defines
+3. **Static into a shared library that offers the C API itself** (`modules/context/tests/reexport`): set `TESSERA_EMBED_REEXPORT` (it defines
    `TESSERA_REEXPORT`), and link the archive **whole** (`/WHOLEARCHIVE:<lib>` on MSVC, `-Wl,--whole-archive` with GNU ld and lld,
    `-Wl,-force_load,<lib>` on Apple): a static archive only contributes the members something refers to, and an API meant for other
    people is referred to by nobody inside the library. The test checks that the library's exports are exactly the header's functions.
@@ -193,15 +193,15 @@ All three are built by CI, from this checkout and from the archive:
 
 ## Without CMake
 
-`python cmake/build-recipe.py` (Python 3.8+, nothing else) reads `cmake/sources.json` and prints the commands that build the library;
+`python modules/context/cmake/build-recipe.py` (Python 3.8+, nothing else) reads `modules/context/cmake/sources.json` and prints the commands that build the library;
 `--run` executes them, `--json` prints them as data (every command as an argument list, plus what a program that uses the library needs:
 include directory, definitions, libraries), `--unity` builds one generated translation unit per component instead of one per file.
 
 ```sh
-python cmake/build-recipe.py --compiler gcc                      # prints: g++ -std=c++17 -O2 -fPIC -fvisibility=hidden ... -c modules/context/src/core/api.cpp -o ...
-python cmake/build-recipe.py --compiler clang --kind shared --run --out build-tessera
-python cmake/build-recipe.py --compiler msvc --define TESSERA_WITH_EGL=0 --define TESSERA_NO_ENV --run
-python cmake/build-recipe.py --compiler gcc --cxx aarch64-linux-gnu-g++ --ar aarch64-linux-gnu-ar --target linux --run     # a cross build
+python modules/context/cmake/build-recipe.py --compiler gcc                      # prints: g++ -std=c++17 -O2 -fPIC -fvisibility=hidden ... -c modules/context/src/core/api.cpp -o ...
+python modules/context/cmake/build-recipe.py --compiler clang --kind shared --run --out build-tessera
+python modules/context/cmake/build-recipe.py --compiler msvc --define TESSERA_WITH_EGL=0 --define TESSERA_NO_ENV --run
+python modules/context/cmake/build-recipe.py --compiler gcc --cxx aarch64-linux-gnu-g++ --ar aarch64-linux-gnu-ar --target linux --run     # a cross build
 ```
 
 The flags are the ones CMake gives Tessera's targets: `-std=c++17 -O2 -fPIC -fvisibility=hidden -fvisibility-inlines-hidden` (GNU, Clang),
@@ -225,8 +225,8 @@ as they are, MSVC with `/Brepro`, which the recipe passes; with the flag taken o
 
 `python scripts/make-sdk.py` builds `tessera-<version>-sdk-src.zip` and `.tar.gz` (one top-level directory), a CycloneDX SBOM
 (`.cdx.json`), and a `.sha256` file; release builds use `--ref <tag>` so the archive is exactly what was committed, and
-`--previous <older archive>` also writes a page of what changed for embedders. It holds the files of `cmake/sources.json`, the
-CMake that reads them, `cmake/build-recipe.py`, the licence files, this page and the pages it links to, the porting kit (`porting/`: the
+`--previous <older archive>` also writes a page of what changed for embedders. It holds the files of `modules/context/cmake/sources.json`, the
+CMake that reads them, `modules/context/cmake/build-recipe.py`, the licence files, this page and the pages it links to, the porting kit (`modules/context/porting/`: the
 template backend and the conformance suite, with `docs/porting.md`), the optional JNI glue (`bindings/java/src/jni/tessera_jni.cpp`), a
 `README.md` and `tessera-sdk.json` (version, ABI, commit, components, every file with its SHA-256). It holds no binary: the generator refuses
 any file with a NUL byte or one that the manifest does not list. Tests, `tessera-diag` and the Java classes are not in it (they live in the
@@ -253,11 +253,11 @@ Tessera's source is **C++17** and uses nothing newer; your own code can be on an
 plain C99).
 
 - Built with CMake (either way above), Tessera's targets are compiled as C++17 whatever your project's `CMAKE_CXX_STANDARD`
-  says, and your own targets keep your setting. Proven with a C++17 parent and a C++20 parent (`tests/embed`).
+  says, and your own targets keep your setting. Proven with a C++17 parent and a C++20 parent (`modules/context/tests/embed`).
 - If you compile the files yourself, pass `-std=c++17` (or `/std:c++17`; a later standard works too). A build on an older level
   stops at the first include with `Tessera's own source needs C++17: compile it with -std=c++17 (or later)`, not with an unrelated
   error somewhere inside; ctest `cxx_standard` checks that every compile unit does so.
-- The C header compiles as C++11 and later (`tests/embed/header_cxx11.cpp`; on MSVC, whose lowest mode is C++14, as C++14), also with
+- The C header compiles as C++11 and later (`modules/context/tests/embed/header_cxx11.cpp`; on MSVC, whose lowest mode is C++14, as C++14), also with
   `-fno-exceptions -fno-rtti` (`/GR-`, `_HAS_EXCEPTIONS=0`) and warnings as errors, and it raises no `-Wold-style-cast` in your C++ (the
   casts in its macros and inline helpers are `static_cast` there).
 - Compilers run here, with what ran: MSVC 19.38 (Visual Studio 2022) and gcc 11.4 and clang 14 on Linux: the whole test suite and the recipe
@@ -326,7 +326,7 @@ Each of these is built by CI from this checkout or from the archive, never descr
 |---|---|---|
 | (a) FetchContent | `FetchContent_Declare(tessera URL <archive>)`, above | `recipe_fetchcontent`; `sdk-smoke.py` with the archive |
 | (b) a vendored directory | `add_subdirectory(third_party/tessera)` | `embed_subdirectory` and the archive |
-| (c) plain compiler lines | `python cmake/build-recipe.py`, above | `recipe_*` and the archive |
+| (c) plain compiler lines | `python modules/context/cmake/build-recipe.py`, above | `recipe_*` and the archive |
 | (d) a static copy inside a plugin or engine library, hidden or re-exported, with a symbol prefix | "Symbol prefix" and "Linking modes", above | `prefix_four_copies`, `linking_reexport` |
 | (e) an application's own native library with the JNI glue and a static Tessera inside | below | `java_jni_app_library`, `java_shutdown_app_library` |
 
@@ -335,7 +335,7 @@ next to a static Tessera, and point the Java side at that file:
 
 ```cmake
 set(TESSERA_EMBED_TARGET tessera_in_app)
-include(third_party/tessera/cmake/tessera-embed.cmake)
+include(third_party/tessera/modules/context/cmake/tessera-embed.cmake)
 find_package(JNI REQUIRED)
 add_library(my_app_native SHARED third_party/tessera/bindings/java/src/jni/tessera_jni.cpp my_own_jni.cpp)
 target_include_directories(my_app_native SYSTEM PRIVATE ${JNI_INCLUDE_DIRS})
@@ -350,5 +350,5 @@ the C API up by name, so it needs the C API re-exported from your library, "Link
 
 ## Adding a platform
 
-A platform Tessera has no backend for is a [port](porting.md): copy `porting/null_backend/`, replace the marked places, add it with
+A platform Tessera has no backend for is a [port](porting.md): copy `modules/context/porting/null_backend/`, replace the marked places, add it with
 `TESSERA_EXTRA_BACKENDS_HEADER`, and run the conformance suite. `ctest -R "extra_backend|conformance"`.

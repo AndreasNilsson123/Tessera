@@ -28,7 +28,7 @@
 #include "wgl_api.hpp"
 #include "window_host.hpp"
 
-namespace tessera::win32 {
+namespace tessera::context::win32 {
 namespace {
 
 // ---- WGL pixel-format constants (kept local; we do not depend on wglext.h) -------------------------
@@ -1005,4 +1005,4 @@ std::shared_ptr<Backend> makeWglBackend() {
     return std::make_shared<WglBackend>();
 }
 
-} // namespace tessera::win32
+} // namespace tessera::context::win32

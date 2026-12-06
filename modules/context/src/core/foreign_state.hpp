@@ -2,7 +2,7 @@
 // Copyright 2026 Tessera contributors
 #pragma once
 
-namespace tessera {
+namespace tessera::context {
 
 /*
  * RAII guard for the "be a good guest" rule: whatever context/drawable the calling thread had current
@@ -46,4 +46,4 @@ struct NullForeignOps {
     static void restore(const State&) noexcept {}
 };
 
-} // namespace tessera
+} // namespace tessera::context

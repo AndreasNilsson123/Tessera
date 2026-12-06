@@ -7,7 +7,7 @@
 #include <cstdint>
 #include <utility>
 
-namespace tessera {
+namespace tessera::context {
 
 /*
  * Move-only handle to a dynamically loaded library (GL, EGL, GLX, ...).
@@ -76,4 +76,4 @@ inline bool isPlausibleProcAddress(const void* p) noexcept {
     return v > 3 && v != static_cast<std::uintptr_t>(-1);
 }
 
-} // namespace tessera
+} // namespace tessera::context

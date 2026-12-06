@@ -12,7 +12,7 @@
 #include "platform/egl/egl_api.hpp"
 #include "platform/x11/glx_api.hpp"
 
-namespace tessera::crossapi {
+namespace tessera::context::crossapi {
 
 /*
  * A thread has ONE native current context as far as Mesa's libGL/libEGL are concerned, whichever of GLX and
@@ -56,13 +56,13 @@ using EglGuard = ScopedForeignState<EglWithGlxOps>;
 void releaseOtherEglCurrent() noexcept;
 void releaseOtherGlxCurrent() noexcept;
 
-} // namespace tessera::crossapi
+} // namespace tessera::context::crossapi
 
 #else
 
 // A build with only one of the two APIs (Windows has no GLX; a build may leave either out) has nothing of the
 // other API to guard.
-namespace tessera::crossapi {
+namespace tessera::context::crossapi {
 
 struct GlxGuard {
     GlxGuard() noexcept {}
@@ -73,6 +73,6 @@ struct EglGuard {
 inline void releaseOtherEglCurrent() noexcept {}
 inline void releaseOtherGlxCurrent() noexcept {}
 
-} // namespace tessera::crossapi
+} // namespace tessera::context::crossapi
 
 #endif

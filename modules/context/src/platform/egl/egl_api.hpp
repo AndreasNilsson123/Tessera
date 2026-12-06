@@ -6,7 +6,7 @@
 #include "core/library.hpp"
 #include "egl_types.hpp"
 
-namespace tessera::egl {
+namespace tessera::context::egl {
 
 /*
  * libEGL, loaded at run time. Created on first use and never freed (other components in the process use the
@@ -59,4 +59,4 @@ class ScopedBindApi {
     EGLenum previous_;
 };
 
-} // namespace tessera::egl
+} // namespace tessera::context::egl

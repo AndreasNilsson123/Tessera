@@ -6,7 +6,7 @@
 
 #include "core/backend.hpp"
 
-namespace tessera::egl {
+namespace tessera::context::egl {
 
 /*
  * EGL backend: headless/offscreen contexts for desktop OpenGL and OpenGL ES with no window system. Drawables
@@ -18,4 +18,4 @@ std::shared_ptr<Backend> makeEglBackend();
 /* The same EGL code restricted to a CPU renderer; only ever selected by name (TESSERA_BACKEND=software). */
 std::shared_ptr<Backend> makeSoftwareBackend();
 
-} // namespace tessera::egl
+} // namespace tessera::context::egl

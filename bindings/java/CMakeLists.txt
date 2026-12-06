@@ -173,7 +173,7 @@ if(BUILD_TESTING AND TESSERA_BUILD_TESTS)
     # is not Tessera's own, loaded through -Dtessera.library.path. Same self-test, same shutdown test. (The FFM binding looks the C API
     # up by name in the library, so it would need the C API re-exported from there, docs/sdk.md "Linking modes"; it is not run here.)
     set(TESSERA_EMBED_TARGET tessera_in_app)
-    include(${PROJECT_SOURCE_DIR}/cmake/tessera-embed.cmake)
+    include(${PROJECT_SOURCE_DIR}/modules/context/cmake/tessera-embed.cmake)
     add_library(tessera_app_native SHARED ${CMAKE_CURRENT_SOURCE_DIR}/src/jni/tessera_jni.cpp)
     target_include_directories(tessera_app_native SYSTEM PRIVATE ${JNI_INCLUDE_DIRS})
     target_link_libraries(tessera_app_native PRIVATE tessera_in_app)

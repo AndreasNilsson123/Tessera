@@ -97,7 +97,7 @@ with JDKs 17, 19, 21, 22, 25 and 28.
 
 ## Fault injection
 
-`fault_wgl` (Windows) and `fault_glx` / `fault_egl` (Linux, one backend per process) run `tests/test_fault.cpp`: the backends'
+`fault_wgl` (Windows) and `fault_glx` / `fault_egl` (Linux, one backend per process) run `modules/context/tests/test_fault.cpp`: the backends'
 driver entry points are wrapped, each failable call is failed once and then every call from there on, and the public-API scenarios
 (plain, pbuffer, sharing, core + debug, MSAA/sRGB ladder, no surface, recreate) must neither crash nor leak native objects nor
 disturb the other library's context. Label `gpu;fault`, about a minute each.
@@ -114,10 +114,10 @@ renderer is OpenGL 1.1, which the LWJGL rendering tests cannot use. `-DTESSERA_J
 
 `cmake --preset fuzz` (clang) builds `fuzz_api` (the public C API against a fake backend: config images, structs, handles, proc
 names; the first byte selects the entry point) and `fuzz_glversion` (the GL_VERSION parser) with ASan + UBSan. Seeds are in
-`tests/fuzz/corpus/<target>`.
+`modules/context/tests/fuzz/corpus/<target>`.
 
 ```
-build/fuzz/tests/fuzz_api -max_total_time=60 tests/fuzz/corpus/fuzz_api
+build/fuzz/tests/fuzz_api -max_total_time=60 modules/context/tests/fuzz/corpus/fuzz_api
 ```
 
 The CI `fuzz` job runs a minute per target; `nightly.yml` runs ten. A struct whose `structSize` claims more than the caller

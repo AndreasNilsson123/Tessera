@@ -13,7 +13,7 @@
 
 #include "core/trace.hpp"
 
-namespace tessera {
+namespace tessera::context {
 
 /*
  * Version negotiation (ROADMAP 12.2, ADR 0016), pure logic shared by every backend that creates contexts by
@@ -178,4 +178,4 @@ bool negotiateVersion(const std::string& key, const std::vector<GlVersion>& ladd
     return false;
 }
 
-} // namespace tessera
+} // namespace tessera::context

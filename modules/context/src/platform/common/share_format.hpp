@@ -4,7 +4,7 @@
 
 #include <tessera/tessera.h>
 
-namespace tessera {
+namespace tessera::context {
 
 /*
  * Sharing and framebuffer formats (ROADMAP 12.7, ADR 0018). Measured on NVIDIA/WGL: a context cannot share
@@ -28,4 +28,4 @@ inline bool formatServesRequest(const TesseraContextConfig& want, const TesseraC
     return (want.flags & kFormatFlags & ~parent.flags) == 0;
 }
 
-} // namespace tessera
+} // namespace tessera::context

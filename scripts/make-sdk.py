@@ -13,7 +13,7 @@ Writes, into DIR (default build/sdk):
   tessera-<v>-sdk-src.sha256                checksums of the three files above
   tessera-<v>-sdk-changes.md                with --previous: what changed for someone who vendors the source
 
-What goes in: exactly the files of cmake/sources.json (public headers, compile units, private headers) plus the "extra" list of
+What goes in: exactly the files of modules/context/cmake/sources.json (public headers, compile units, private headers) plus the "extra" list of
 modules/context/module.json, plus README.md and tessera-sdk.json (generated). Nothing else can get in: the tree must pass scripts/check-sources.py, every
 file must be text, and the generator refuses otherwise.
 
@@ -41,7 +41,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_ROOT = os.path.dirname(HERE)
 ZIP_MIN_EPOCH = 315532800  # 1980-01-01, the earliest time a zip can hold
 
-# The files outside cmake/sources.json that a source user needs (the licence, the build entry points, the pages that explain the
+# The files outside modules/context/cmake/sources.json that a source user needs (the licence, the build entry points, the pages that explain the
 # rest) are the "extra" list of modules/context/module.json, together with the module's dependencies and layer
 # (scripts/check-modules.py). The root CMakeLists.txt is the real one (it builds the shared library, installs, and works as a
 # subdirectory).
@@ -65,15 +65,15 @@ add_subdirectory(tessera-{version}-sdk-src)
 target_link_libraries(my_app PRIVATE Tessera::tessera)
 
 # B) or just the library, as a static target, with nothing else
-include(tessera-{version}-sdk-src/cmake/tessera-embed.cmake)
+include(tessera-{version}-sdk-src/modules/context/cmake/tessera-embed.cmake)
 target_link_libraries(my_app PRIVATE Tessera::tessera)
 ```
 
-C) Or no CMake at all: `python cmake/build-recipe.py` prints the exact compiler lines for MSVC, gcc or clang (`--run` executes them,
+C) Or no CMake at all: `python modules/context/cmake/build-recipe.py` prints the exact compiler lines for MSVC, gcc or clang (`--run` executes them,
 `--unity` builds one file per component, `--json` gives them as data).
 
-`docs/sdk.md` explains these, the switches that decide what is built, the platform components in `cmake/sources.json`, and what is and
-is not done yet. `docs/porting.md` is for adding a backend of your own: `porting/` holds a template backend and a conformance suite.
+`docs/sdk.md` explains these, the switches that decide what is built, the platform components in `modules/context/cmake/sources.json`, and what is and
+is not done yet. `docs/porting.md` is for adding a backend of your own: `modules/context/porting/` holds a template backend and a conformance suite.
 `docs/abi-policy.md` describes the C API and its stability rules. Only `modules/context/include/tessera/` is public; everything under `modules/context/src/` is
 private and may change in any release.
 
@@ -81,10 +81,10 @@ private and may change in any release.
 
 ```
 modules/context/include/tessera/   the public C header (tessera.h) and the export macros
-modules/context/src/               the library (listed, file by file, in cmake/sources.json)
-cmake/                  the source manifest, the CMake that reads it, the embed entry point, build-recipe.py
-CMakeLists.txt          builds the library on its own (shared by default) and as a subdirectory
-porting/                a template backend (null_backend/) and the conformance suite (conformance/)
+modules/context/src/               the library (listed, file by file, in modules/context/cmake/sources.json)
+modules/context/cmake/  the source manifest, the CMake that reads it, the embed entry point, build-recipe.py
+CMakeLists.txt          adds the modules in the archive; modules/context/CMakeLists.txt builds the library (shared by default, or as a subdirectory)
+modules/context/porting/  a template backend (null_backend/) and the conformance suite (conformance/)
 docs/                   sdk.md, porting.md, abi-policy.md, environment.md, quirks.md, adr/
 tessera-sdk.json        this archive: version, ABI, commit, components, every file with its SHA-256
 ```
@@ -194,7 +194,7 @@ def select_files(tree, modules=("context",)):
         checker = load_module(os.path.join(tree, "scripts", "check-sources.py"), "tessera_check_sources")
         problems = checker.check(tree)
         if problems:
-            raise Refusal("cmake/sources.json does not match the tree:\n  " + "\n  ".join(problems[:10]))
+            raise Refusal("modules/context/cmake/sources.json does not match the tree:\n  " + "\n  ".join(problems[:10]))
         manifest = checker.load(tree)
         paths |= {p for p, _kind, _owner in checker.listed_files(manifest)}
     return manifest, sorted(paths), wanted, mods, mchecker
@@ -218,14 +218,6 @@ def dangling_links(contents):
     return missing
 
 
-SUBSET_CMAKE = """cmake_minimum_required(VERSION 3.21)
-project(TesseraSdk LANGUAGES C CXX)
-# Generated by scripts/make-sdk.py for the modules: {names}
-if(PROJECT_IS_TOP_LEVEL)
-    include(CTest)
-endif()
-{subdirs}"""
-
 SUBSET_README = """# Tessera engine SDK - {names} (source)
 
 This is the **source** of the engine modules below, exported as one archive with everything they need and nothing else. It contains
@@ -241,8 +233,8 @@ no prebuilt binaries.
 
 
 def build_subset(tree, ref, root, epoch_override, manifest, paths, wanted, mods, mchecker):
-    """The archive of a request that is not the Tessera SDK alone: the files of every module it needs, a README, and (when Tessera's
-    own CMakeLists.txt is not among them) a generated top-level one that adds each module."""
+    """The archive of a request that is not the Tessera SDK alone: the files of every module it needs (and the top-level CMakeLists.txt
+    that adds whichever are there) and a README that names them."""
     contents = {p: read_text_file(tree, p) for p in paths}
     commit = source_commit(root, ref, paths) if root else "unknown"
     epoch = source_epoch(root, ref, epoch_override)
@@ -251,9 +243,6 @@ def build_subset(tree, ref, root, epoch_override, manifest, paths, wanted, mods,
         m = mods[n]
         infos.append({"name": n, "version": mchecker.version_of(tree, m), "abi_version": mchecker.read_macro(tree, m, "ABI_VERSION"),
                       "layer": m["layer"], "cpu_only": m["cpu_only"], "depends": m["depends"], "summary": m["summary"]})
-    if "context" not in wanted:
-        subdirs = "".join(f"add_subdirectory(modules/{n})\n" for n in wanted)
-        contents["CMakeLists.txt"] = SUBSET_CMAKE.format(names=", ".join(wanted), subdirs=subdirs).encode("utf-8")
     lines = "\n".join(f"* **{i['name']}** {i['version']} (ABI {i['abi_version']}): {i['summary']}" for i in infos)
     contents["README.md"] = SUBSET_README.format(names=", ".join(wanted), modules=lines, commit=commit).encode("utf-8")
     top = "tessera-sdk-" + "-".join(wanted) + "-src"
@@ -446,7 +435,7 @@ def self_test():
         def fresh_tree(name):
             dst = os.path.join(tmp, name)
             os.makedirs(dst)
-            for item in ("cmake", "docs", "scripts", "porting", "modules"):
+            for item in ("docs", "scripts", "modules"):
                 shutil.copytree(os.path.join(DEFAULT_ROOT, item), os.path.join(dst, item),
                                 ignore=shutil.ignore_patterns("__pycache__", "compat-samples", "abi"))
             for f in ("LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "CMakeLists.txt"):
@@ -483,12 +472,12 @@ def self_test():
         for f in info["files"]:
             if hashlib.sha256(zdata[f["path"]]).hexdigest() != f["sha256"]:
                 failures.append(f"{f['path']}: hash in tessera-sdk.json does not match the archive")
-        for need in ("README.md", "LICENSE", "NOTICE", "CMakeLists.txt", "cmake/sources.json", "cmake/tessera-embed.cmake",
+        for need in ("README.md", "LICENSE", "NOTICE", "CMakeLists.txt", "modules/context/CMakeLists.txt", "modules/context/cmake/sources.json", "modules/context/cmake/tessera-embed.cmake",
                      "modules/context/include/tessera/tessera.h", "modules/context/src/core/runtime.cpp", "docs/sdk.md"):
             if need not in expected:
                 failures.append(f"{need} is missing from the archive")
         for n in znames:
-            if n.startswith(("tests/", "tools/", "bindings/", "scripts/", "build/")) and n != "bindings/java/src/jni/tessera_jni.cpp":
+            if n.startswith(("modules/context/tests/", "modules/context/tools/", "bindings/", "scripts/", "build/")) and n != "bindings/java/src/jni/tessera_jni.cpp":
                 failures.append(f"{n} must not be in the minimal SDK")
             if b"\r" in zdata[n]:
                 failures.append(f"{n} has CR characters: line endings were not normalised")
@@ -556,8 +545,8 @@ def self_test():
         if "Files changed (0)" not in open([p for p in e[1] if p.endswith("changes.md")][0], encoding="utf-8").read():
             failures.append("the changes page against an identical SDK is not empty")
 
-        # 6. A subset of modules: math alone is its own files plus a generated top-level CMakeLists.txt, and nothing of Tessera's;
-        #    asking for math with context adds Tessera's files and keeps Tessera's own CMakeLists.txt.
+        # 6. A subset of modules: math alone is its own files plus the shared top-level CMakeLists.txt, and nothing of Tessera's;
+        #    asking for math with context adds Tessera's files.
         for wanted, has_tessera in ((["math"], False), (["math", "context"], True)):
             sub = build(base, os.path.join(tmp, "sub_" + "_".join(wanted)), epoch=1700000000, modules=wanted)
             sinfo = sub[0]
@@ -569,9 +558,8 @@ def self_test():
                 failures.append(f"the archive for {wanted} lacks the math header or tessera-sdk.json")
             if has_tessera != ("modules/context/src/core/runtime.cpp" in snames):
                 failures.append(f"the archive for {wanted}: Tessera's sources are {'missing' if has_tessera else 'present'}")
-            generated = b"Generated by scripts/make-sdk.py" in snames.get("CMakeLists.txt", b"")
-            if generated == has_tessera:
-                failures.append(f"the archive for {wanted}: the top-level CMakeLists.txt is {'generated' if generated else 'not generated'}")
+            if snames.get("CMakeLists.txt") != read_text_file(base, "CMakeLists.txt"):
+                failures.append(f"the archive for {wanted}: the top-level CMakeLists.txt is not the repository's own")
             if sinfo["modules"][0]["name"] != "math" or [m["name"] for m in sinfo["modules"]] != wanted:
                 failures.append(f"the archive for {wanted} lists its modules wrongly: {[m['name'] for m in sinfo['modules']]}")
         try:

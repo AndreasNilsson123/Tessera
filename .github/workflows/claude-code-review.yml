@@ -10,7 +10,7 @@ on:
       - "bindings/**"
       - "tests/**"
       - "tools/**"
-      - "cmake/**"
+      - "modules/context/cmake/**"
       - "CMakeLists.txt"
       - "CMakePresets.json"
       - ".github/workflows/**"

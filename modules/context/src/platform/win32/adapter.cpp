@@ -21,7 +21,7 @@
 #include "core/library.hpp"
 #include "core/log.hpp"
 
-namespace tessera::win32 {
+namespace tessera::context::win32 {
 namespace {
 
 #if TESSERA_WITH_DXGI
@@ -303,4 +303,4 @@ std::string verifyAdapter(const AdapterInfo& wanted, const std::vector<AdapterIn
     return std::string();
 }
 
-} // namespace tessera::win32
+} // namespace tessera::context::win32

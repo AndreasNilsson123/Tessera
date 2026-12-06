@@ -18,7 +18,7 @@
 #include "platform/common/format_rank.hpp"
 #include "platform/common/gl_query.hpp"
 
-namespace tessera::cgl {
+namespace tessera::context::cgl {
 namespace {
 
 std::string cglErrorText(const CglApi& api, const char* what, CGLError e) {
@@ -621,4 +621,4 @@ std::shared_ptr<Backend> makeCglBackend() {
     return std::make_shared<CglBackend>();
 }
 
-} // namespace tessera::cgl
+} // namespace tessera::context::cgl

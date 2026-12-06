@@ -8,7 +8,7 @@
 
 #include "boundary.hpp"
 
-namespace tessera {
+namespace tessera::context {
 namespace {
 
 constexpr uint32_t kKnownFlags =
@@ -112,4 +112,4 @@ TesseraResult normalizeConfig(const TesseraContextConfig* in, TesseraContextConf
     return TESSERA_SUCCESS;
 }
 
-} // namespace tessera
+} // namespace tessera::context

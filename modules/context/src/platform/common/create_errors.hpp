@@ -4,7 +4,7 @@
 
 #include <tessera/tessera.h>
 
-namespace tessera {
+namespace tessera::context {
 
 // What a driver's refusal to create a context means, for every backend, in one reviewed place
 // (ROADMAP 12.2). The backends call these instead of keeping their own `if (code == ...)` chains;
@@ -61,4 +61,4 @@ inline TesseraResult classifyCglCreateError(int cglError) {
     return TESSERA_ERROR_PLATFORM;
 }
 
-} // namespace tessera
+} // namespace tessera::context

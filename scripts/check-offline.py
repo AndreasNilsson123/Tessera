@@ -7,12 +7,12 @@ An embedder takes Tessera's source into a build that may have no network, may be
 the library itself must not fetch anything, run a program to produce a file, or put the date into the binary. This checks the
 parts that can be checked by reading:
 
-  * CMakeLists.txt and cmake/*.cmake use none of FetchContent, ExternalProject, file(DOWNLOAD|UPLOAD), execute_process,
+  * CMakeLists.txt, modules/context/CMakeLists.txt and modules/context/cmake/*.cmake use none of FetchContent, ExternalProject, file(DOWNLOAD|UPLOAD), execute_process,
     add_custom_command, add_custom_target, configure_file, file(WRITE|APPEND|GENERATE|COPY), try_compile, try_run;
     find_package is only for Threads (always) and Java/JNI (the optional Java bindings); find_program only for clang-tidy;
-  * src/ and include/ do not use __DATE__, __TIME__ or __TIMESTAMP__.
+  * modules/context/src/ and modules/context/include/ do not use __DATE__, __TIME__ or __TIMESTAMP__.
 
-(That two builds of the same source give the same object files is tested separately: tests/recipe/run.py --deterministic.)
+(That two builds of the same source give the same object files is tested separately: modules/context/tests/recipe/run.py --deterministic.)
 
   check-offline.py [--root DIR]    exit 1 on a finding
   check-offline.py --self-test
@@ -76,8 +76,8 @@ def check_source_text(name, text):
 
 def check(root):
     problems = []
-    cmake_files = [os.path.join(root, "CMakeLists.txt")]
-    cmake_dir = os.path.join(root, "cmake")
+    cmake_files = [os.path.join(root, "CMakeLists.txt"), os.path.join(root, "modules", "context", "CMakeLists.txt")]
+    cmake_dir = os.path.join(root, "modules", "context", "cmake")
     cmake_files += [os.path.join(cmake_dir, f) for f in sorted(os.listdir(cmake_dir)) if f.endswith(".cmake")]
     for path in cmake_files:
         with open(path, encoding="utf-8") as f:

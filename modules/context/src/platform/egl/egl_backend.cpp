@@ -32,7 +32,7 @@
 #include "platform/common/software_renderer.hpp"
 #include "platform/common/version_negotiation.hpp"
 
-namespace tessera::egl {
+namespace tessera::context::egl {
 namespace {
 
 std::string eglErrorText(const char* what, EGLint code) {
@@ -1490,4 +1490,4 @@ std::shared_ptr<Backend> makeSoftwareBackend() {
     return std::make_shared<EglBackend>(true);
 }
 
-} // namespace tessera::egl
+} // namespace tessera::context::egl

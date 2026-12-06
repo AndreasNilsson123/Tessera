@@ -12,7 +12,7 @@
     header defines <prefix>_VERSION_MAJOR/MINOR/PATCH and <prefix>_ABI_VERSION.
 
 Fields: schema, name, summary, layer, cpu_only, depends, prefix (the macro prefix: TESSERA, TMATH), header (the file that defines
-the version macros), sources (a cmake/sources.json-style manifest, or "" for none), files (the module's own files when it has no
+the version macros), sources (a modules/context/cmake/sources.json-style manifest, or "" for none), files (the module's own files when it has no
 manifest), extra (licence and documentation files an archive of this module needs).
 
   check-modules.py [--root DIR]     check a tree (default: this repository)

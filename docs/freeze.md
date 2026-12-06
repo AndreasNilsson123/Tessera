@@ -9,7 +9,7 @@ Pre-1.0 the ABI may change between minor versions. From 1.0 it is append-only wi
 | Check | Where | What it catches |
 |---|---|---|
 | `abi_check` (ctest, every CI run) | `scripts/abi-check.py` against `docs/abi/baseline.json` | a removed or changed function, a changed or moved struct field, a shrunk struct, a changed `#define` value, a library that exports something the header does not declare (or the reverse). Additions pass |
-| `abi` (ctest) | `tests/test_abi.cpp` | struct sizes and the offsets the Java FFM binding hard-codes, with the compiler's own `offsetof` |
+| `abi` (ctest) | `modules/context/tests/test_abi.cpp` | struct sizes and the offsets the Java FFM binding hard-codes, with the compiler's own `offsetof` |
 | `release_check` (ctest) | `scripts/release-check.py` | the version copies disagreeing (header, vcpkg manifest), the Java binding expecting another ABI version |
 | `compat_generator` (ctest) | `scripts/compat-from-diag.py` | the table generator breaking on real `tessera-diag --json` output |
 | `release.yml` | tag vs header | a tag that is not the header's version |

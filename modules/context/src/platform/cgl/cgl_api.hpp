@@ -6,7 +6,7 @@
 #include "core/foreign_state.hpp"
 #include "core/library.hpp"
 
-namespace tessera::cgl {
+namespace tessera::context::cgl {
 
 /*
  * OpenGL.framework (CGL + the GL entry points), loaded at run time. Created on first use and never freed.
@@ -31,4 +31,4 @@ struct CglForeignOps {
 
 using ForeignContextGuard = ScopedForeignState<CglForeignOps>;
 
-} // namespace tessera::cgl
+} // namespace tessera::context::cgl

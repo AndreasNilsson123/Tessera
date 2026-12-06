@@ -15,7 +15,7 @@
 #include "core/foreign_state.hpp"
 #include "core/library.hpp"
 
-namespace tessera::win32 {
+namespace tessera::context::win32 {
 
 /*
  * The core WGL entry points, loaded dynamically from System32\opengl32.dll so Tessera has no static GL
@@ -54,4 +54,4 @@ using ForeignContextGuard = ScopedForeignState<WglForeignOps>;
 /* "<prefix>: <system message> (0x<code>)" for a Win32/WGL error code. */
 std::string describeWin32Error(const char* prefix, DWORD code);
 
-} // namespace tessera::win32
+} // namespace tessera::context::win32

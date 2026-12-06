@@ -28,7 +28,7 @@
 #include "platform/common/swap_control.hpp"
 #include "platform/common/version_negotiation.hpp"
 
-namespace tessera::x11 {
+namespace tessera::context::x11 {
 namespace {
 
 using PfnCreateContextAttribs = GLXContext (*)(Display*, GLXFBConfig, GLXContext, Bool, const int*);
@@ -975,4 +975,4 @@ std::shared_ptr<Backend> makeGlxBackend() {
     return std::make_shared<GlxBackend>();
 }
 
-} // namespace tessera::x11
+} // namespace tessera::context::x11

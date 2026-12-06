@@ -2,7 +2,7 @@
 // Copyright 2026 Tessera contributors
 #include "thread_affinity.hpp"
 
-namespace tessera {
+namespace tessera::context {
 namespace {
 struct ThreadHolder {
     std::shared_ptr<ThreadToken> token = std::make_shared<ThreadToken>();
@@ -17,4 +17,4 @@ std::shared_ptr<ThreadToken> currentThreadToken() {
     return holder.token;
 }
 
-} // namespace tessera
+} // namespace tessera::context

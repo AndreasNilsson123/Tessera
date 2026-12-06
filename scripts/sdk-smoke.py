@@ -8,17 +8,17 @@
 1. Unpacks the archive into a fresh directory outside any checkout and checks it against its own tessera-sdk.json: every file is
    there with the recorded SHA-256, nothing is extra, nothing is binary, no tests/tools/Java are inside.
 2. Builds it these ways, using only the unpacked copy as the source of Tessera:
-     embed        a stand-in parent project include()s cmake/tessera-embed.cmake       (static library, parent's settings intact)
+     embed        a stand-in parent project include()s modules/context/cmake/tessera-embed.cmake       (static library, parent's settings intact)
      subdirectory the same parent add_subdirectory()s the unpacked root                (the root CMakeLists.txt as a subproject)
      top-level    `cmake -S <unpacked>` builds the shared library on its own, installs it, and a separate project consumes the
                   installed package with find_package(Tessera); the library's exports are checked against the ABI baseline
      prefix       four copies of Tessera, three static in one executable and one inside a plugin library, each with its own
-                  TESSERA_SYMBOL_PREFIX, used side by side in one process (tests/prefix); and the root CMakeLists.txt built as a
+                  TESSERA_SYMBOL_PREFIX, used side by side in one process (modules/context/tests/prefix); and the root CMakeLists.txt built as a
                   shared library with a prefix, whose exports must all carry it
      fetch        FetchContent_Declare(URL <the archive>) + FetchContent_MakeAvailable, as a release download is used
      extra        a port: the template backend of porting/ is added with TESSERA_EXTRA_BACKENDS_HEADER, every built-in backend left out,
                   and the conformance suite of the archive is run against it
-     recipe       no CMake at all: cmake/build-recipe.py prints the compiler lines, tests/recipe/run.py runs exactly those (static, unity,
+     recipe       no CMake at all: modules/context/cmake/build-recipe.py prints the compiler lines, modules/context/tests/recipe/run.py runs exactly those (static, unity,
                   and twice to compare the object files) and links the embed test's consumer against the result
 3. The embed and subdirectory builds link and run a C consumer; where the machine has an OpenGL driver, the consumer also creates a context from the
    library that was just built (without one it reports so, which is not a failure).
@@ -141,11 +141,11 @@ def main(argv):
     args = ap.parse_args(argv)
 
     harness = os.path.abspath(args.harness)
-    embed_src = os.path.join(harness, "tests", "embed")
-    prefix_src = os.path.join(harness, "tests", "prefix")
-    recipe_run = os.path.join(harness, "tests", "recipe", "run.py")
-    extra_src = os.path.join(harness, "tests", "extra_backend")
-    fetch_src = os.path.join(harness, "tests", "fetchcontent")
+    embed_src = os.path.join(harness, "modules", "context", "tests", "embed")
+    prefix_src = os.path.join(harness, "modules", "context", "tests", "prefix")
+    recipe_run = os.path.join(harness, "modules", "context", "tests", "recipe", "run.py")
+    extra_src = os.path.join(harness, "modules", "context", "tests", "extra_backend")
+    fetch_src = os.path.join(harness, "modules", "context", "tests", "fetchcontent")
     package_consumer = os.path.join(harness, "packaging", "conan", "test_package")
     abi_check = os.path.join(harness, "scripts", "abi-check.py")
     for p in (embed_src, prefix_src, recipe_run, extra_src, fetch_src, package_consumer, abi_check):
@@ -238,7 +238,7 @@ def main(argv):
                 say("  " + line.strip().lstrip("-").strip())
         results.append("extra backend (conformance)")
 
-        # No CMake at all: the compiler lines of the archive's own cmake/build-recipe.py, run by the harness.
+        # No CMake at all: the compiler lines of the archive's own modules/context/cmake/build-recipe.py, run by the harness.
         recipe_compilers = ["msvc"] if sys.platform == "win32" else (["clang"] if sys.platform == "darwin" else ["gcc", "clang"])
         for compiler in recipe_compilers:
             for label, extra in (("static", []), ("unity", ["--unity"]), ("deterministic", ["--unity", "--deterministic"])):

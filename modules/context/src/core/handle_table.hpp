@@ -9,7 +9,7 @@
 #include <mutex>
 #include <vector>
 
-namespace tessera {
+namespace tessera::context {
 
 /*
  * Thread-safe table mapping opaque handles to shared objects.
@@ -150,4 +150,4 @@ template <class T> class HandleTable {
     bool open_ = false;
 };
 
-} // namespace tessera
+} // namespace tessera::context

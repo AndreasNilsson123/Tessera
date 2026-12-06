@@ -7,7 +7,7 @@
 
 #include "wgl_api.hpp"
 
-namespace tessera::win32 {
+namespace tessera::context::win32 {
 namespace {
 // Any address inside this module works to find our HMODULE.
 void moduleAnchor() {}
@@ -217,4 +217,4 @@ void WindowHost::destroyWindow(Window& window) noexcept {
     // If the host is already stopped its thread is gone; the OS destroys the window with its thread.
 }
 
-} // namespace tessera::win32
+} // namespace tessera::context::win32

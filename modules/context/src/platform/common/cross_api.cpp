@@ -7,7 +7,7 @@
 
 #include <dlfcn.h>
 
-namespace tessera::crossapi {
+namespace tessera::context::crossapi {
 namespace {
 
 // True if the process already has the library (someone else loaded it, or we did): never loads it ourselves.
@@ -90,6 +90,6 @@ void releaseOtherGlxCurrent() noexcept {
     }
 }
 
-} // namespace tessera::crossapi
+} // namespace tessera::context::crossapi
 
 #endif

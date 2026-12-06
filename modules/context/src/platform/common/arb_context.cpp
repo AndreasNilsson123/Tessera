@@ -10,7 +10,7 @@
 #include "core/boundary.hpp"
 #include "core/log.hpp"
 
-namespace tessera {
+namespace tessera::context {
 namespace {
 
 constexpr int kCtxMajor = 0x2091;
@@ -218,4 +218,4 @@ std::vector<FormatAttempt> formatAttempts(int samples, bool srgb, bool strict,
     return attempts;
 }
 
-} // namespace tessera
+} // namespace tessera::context

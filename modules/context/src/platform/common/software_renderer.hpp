@@ -4,7 +4,7 @@
 
 #include <string>
 
-namespace tessera {
+namespace tessera::context {
 
 /*
  * Whether a GL_RENDERER string names a renderer that runs on the CPU. The "software" backend (ADR 0015)
@@ -33,4 +33,4 @@ inline bool isCpuRenderer(const std::string& renderer) {
     return false;
 }
 
-} // namespace tessera
+} // namespace tessera::context

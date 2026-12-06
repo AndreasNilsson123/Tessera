@@ -3,7 +3,7 @@
 # Copyright 2026 Tessera contributors
 """What each switch of docs/sdk.md buys: the size of the static library and the time of a clean build, per configuration (ROADMAP 13.4).
 
-Builds the library with cmake/build-recipe.py (the same compiler lines an embedder without CMake would use, one translation unit after
+Builds the library with modules/context/cmake/build-recipe.py (the same compiler lines an embedder without CMake would use, one translation unit after
 the other, so the time is "one core, clean build") for a list of configurations, and prints a table; --json prints it as data, --markdown
 as a table for docs. Sizes are of the archive file (libtessera.a / tessera.lib), which includes debug-free object code at -O2 / /O2.
 
@@ -24,7 +24,7 @@ import tempfile
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-RECIPE = os.path.join(ROOT, "cmake", "build-recipe.py")
+RECIPE = os.path.join(ROOT, "modules", "context", "cmake", "build-recipe.py")
 
 
 def configurations(target):
@@ -73,7 +73,7 @@ def main():
     compiler = args.compiler or ("msvc" if target == "windows" else "clang" if target == "macos" else "gcc")
     env = dict(os.environ)
     if compiler == "msvc":
-        spec = importlib.util.spec_from_file_location("recipe_run", os.path.join(ROOT, "tests", "recipe", "run.py"))
+        spec = importlib.util.spec_from_file_location("recipe_run", os.path.join(ROOT, "modules", "context", "tests", "recipe", "run.py"))
         run = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(run)
         env = run.msvc_environment("x64")

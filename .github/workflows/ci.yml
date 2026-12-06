@@ -83,7 +83,7 @@ jobs:
       - name: Fuzz
         run: |
           for t in fuzz_api fuzz_glversion; do
-            ./build/fuzz/tests/$t -max_total_time=60 -timeout=20 "tests/fuzz/corpus/$t"
+            ./build/fuzz/tests/$t -max_total_time=60 -timeout=20 "modules/context/tests/fuzz/corpus/$t"
           done
 
   # The Conan recipe: builds the package from the checkout and runs the consumer test (find_package + link + init/terminate).
@@ -288,7 +288,7 @@ jobs:
           sudo apt-get install -y doxygen
           doxygen docs/Doxyfile
 
-  # Other targets (ROADMAP 13.4), built with the compiler lines of cmake/build-recipe.py. "builds" means compiled and linked, never run
+  # Other targets (ROADMAP 13.4), built with the compiler lines of modules/context/cmake/build-recipe.py. "builds" means compiled and linked, never run
   # (except x86 on Windows, which runs under the 64-bit OS). A target that cannot be built here fails the job: a skip would let the
   # table in docs/sdk.md claim a row nobody built.
   cross-linux:

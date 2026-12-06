@@ -31,7 +31,7 @@ class TesseraConan(ConanFile):
 
     def export_sources(self):
         top = os.path.join(self.recipe_folder, "..", "..")
-        for pattern in ("CMakeLists.txt", "cmake/*", "modules/*", "tools/*", "LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"):
+        for pattern in ("CMakeLists.txt", "modules/*", "LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"):
             copy(self, pattern, src=top, dst=self.export_sources_folder)
 
     def config_options(self):

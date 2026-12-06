@@ -13,7 +13,7 @@
 #include "runtime.hpp"
 #include "trace.hpp"
 
-using namespace tessera;
+using namespace tessera::context;
 
 namespace {
 

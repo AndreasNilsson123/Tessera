@@ -14,7 +14,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace tessera::x11 {
+namespace tessera::context::x11 {
 
 struct Display;        // opaque
 struct Visual;         // opaque
@@ -165,4 +165,4 @@ struct GlxFns {
     void (*glXDestroyPbuffer)(Display*, GLXPbuffer) = nullptr;
 };
 
-} // namespace tessera::x11
+} // namespace tessera::context::x11

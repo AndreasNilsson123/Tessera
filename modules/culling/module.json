@@ -20,6 +20,7 @@
     "modules/culling/bench/baseline.txt"
   ],
   "extra": [
+    "CMakeLists.txt",
     "LICENSE",
     "NOTICE",
     "THIRD_PARTY_NOTICES.md",

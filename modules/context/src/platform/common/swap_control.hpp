@@ -6,7 +6,7 @@
 
 #include <cstdint>
 
-namespace tessera {
+namespace tessera::context {
 
 /* Which swap-control API a GLX connection can use, in order of preference. EXT is per drawable and can be
  * read back (glXQueryDrawable); MESA and SGI act on the current context's drawable, MESA can be read back,
@@ -69,4 +69,4 @@ inline int32_t glxAppliedInterval(int32_t magnitude, bool lateSwapsTear) noexcep
     return lateSwapsTear && magnitude > 0 ? -magnitude : magnitude;
 }
 
-} // namespace tessera
+} // namespace tessera::context

@@ -39,7 +39,7 @@
 //   TESSERA_EXTRA_BACKENDS_HEADER  a header, found through the include directories the build gives, that
 //   declares
 //                                    void
-//                                    tessera::registerExtraBackends(std::vector<std::shared_ptr<tessera::Backend>>&
+//                                    tessera::context::registerExtraBackends(std::vector<std::shared_ptr<tessera::context::Backend>>&
 //                                    out);
 //                                  and whose definition (in sources the build adds) appends the backends.
 //                                  They come after the built-in ones in the default order and can be named in
@@ -154,11 +154,11 @@
 #define TESSERA_DEFAULT_CGL_LIBRARY ""
 #endif
 
-namespace tessera {
+namespace tessera::context {
 
-// The TESSERA_FEATURE_* bits of the features this build contains (modules/context/src/core/build_info.cpp). A function, not a
-// constant, on purpose: an entry point that returns UNSUPPORTED for a missing feature asks it, and the
-// compiler must not see through it into "unreachable code" warnings.
+// The TESSERA_FEATURE_* bits of the features this build contains (modules/context/src/core/build_info.cpp). A
+// function, not a constant, on purpose: an entry point that returns UNSUPPORTED for a missing feature asks
+// it, and the compiler must not see through it into "unreachable code" warnings.
 uint32_t compiledFeatures();
 
 constexpr bool isSet(const char* s) {
@@ -185,4 +185,4 @@ constexpr bool hasPinnedDefaults() {
            0;
 }
 
-} // namespace tessera
+} // namespace tessera::context

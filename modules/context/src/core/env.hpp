@@ -6,7 +6,7 @@
 
 #include <string>
 
-namespace tessera {
+namespace tessera::context {
 
 /*
  * Reads one of Tessera's own TESSERA_* environment variables (portable: MSVC deprecates getenv). False if
@@ -23,4 +23,4 @@ bool readEnv(const char* name, std::string& out);
  */
 bool envIsSet(const char* name);
 
-} // namespace tessera
+} // namespace tessera::context

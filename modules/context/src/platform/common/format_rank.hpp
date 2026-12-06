@@ -12,7 +12,7 @@
 
 #include "core/boundary.hpp"
 
-namespace tessera {
+namespace tessera::context {
 
 /*
  * Choosing the framebuffer format (ROADMAP 12.1, ADR 0019). Every backend lists the formats its driver offers
@@ -328,4 +328,4 @@ inline uint32_t relaxedFrom(const TesseraContextConfig& c, const TesseraContextI
     return r;
 }
 
-} // namespace tessera
+} // namespace tessera::context

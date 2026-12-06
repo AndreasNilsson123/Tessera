@@ -4,7 +4,7 @@
 
 #include <tessera/tessera.h>
 
-namespace tessera {
+namespace tessera::context {
 
 /* Does the request name a particular GPU (a LUID, a preference, or an adapter id)? */
 inline bool namesAGpu(const TesseraContextConfig& c) noexcept {
@@ -20,4 +20,4 @@ inline bool namesAGpu(const TesseraContextConfig& c) noexcept {
  */
 TesseraResult normalizeConfig(const TesseraContextConfig* in, TesseraContextConfig& out) noexcept;
 
-} // namespace tessera
+} // namespace tessera::context

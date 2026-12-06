@@ -7,7 +7,7 @@
 #include "core/log.hpp"
 #include "gl_query.hpp"
 
-namespace tessera {
+namespace tessera::context {
 namespace {
 
 constexpr unsigned kDebugOutput = 0x92E0;
@@ -118,4 +118,4 @@ bool installGlDebugForwarder(const std::function<void*(const char*)>& getProc) n
     }
 }
 
-} // namespace tessera
+} // namespace tessera::context

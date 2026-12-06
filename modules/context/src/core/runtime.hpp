@@ -15,7 +15,7 @@
 #include "backend.hpp"
 #include "handle_table.hpp"
 
-namespace tessera {
+namespace tessera::context {
 
 /*
  * Process-wide state, created on first use and intentionally never destroyed (so unloading the library
@@ -149,8 +149,9 @@ class Runtime {
     std::atomic<std::size_t> warnAt_{64}; // next live-context count at which to warn
 };
 
-/* Implemented in modules/context/src/platform/builtin.cpp: registers whichever backends this build contains. */
+/* Implemented in modules/context/src/platform/builtin.cpp: registers whichever backends this build contains.
+ */
 void registerBuiltinBackends(std::vector<std::shared_ptr<Backend>>& out,
                              std::shared_ptr<Backend>* software = nullptr);
 
-} // namespace tessera
+} // namespace tessera::context

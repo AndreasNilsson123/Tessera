@@ -7,7 +7,7 @@
 #include <cstdint>
 #include <string_view>
 
-namespace tessera {
+namespace tessera::context {
 
 /*
  * The attempt trace (ROADMAP 12.8, ADR 0019): every step a create, probe or attach took, in order, on the
@@ -45,4 +45,4 @@ inline void traceSurface(int32_t result, uint64_t configId, std::string_view det
 int traceCount() noexcept;
 int traceCopy(TesseraAttempt* out, int capacity) noexcept;
 
-} // namespace tessera
+} // namespace tessera::context

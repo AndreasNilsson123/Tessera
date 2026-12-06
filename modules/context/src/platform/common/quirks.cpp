@@ -15,7 +15,7 @@
 #include "core/log.hpp"
 #include "core/trace.hpp"
 
-namespace tessera {
+namespace tessera::context {
 
 const std::vector<QuirkEntry>& quirkTable() {
     static const std::vector<QuirkEntry> table = {
@@ -194,4 +194,4 @@ bool quirkApplies(const char* id, const DriverIdentity& identity) {
     return true;
 }
 
-} // namespace tessera
+} // namespace tessera::context

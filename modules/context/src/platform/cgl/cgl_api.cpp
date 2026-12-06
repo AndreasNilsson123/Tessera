@@ -8,7 +8,7 @@
 #include "core/env.hpp"
 #include "core/log.hpp"
 
-namespace tessera::cgl {
+namespace tessera::context::cgl {
 namespace {
 
 template <class Fn> bool load(const DynamicLibrary& lib, const char* name, Fn& out) noexcept {
@@ -87,4 +87,4 @@ void CglForeignOps::restore(const State& s) noexcept {
     }
 }
 
-} // namespace tessera::cgl
+} // namespace tessera::context::cgl

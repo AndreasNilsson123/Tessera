@@ -8,7 +8,7 @@
 #include <memory>
 #include <mutex>
 
-namespace tessera {
+namespace tessera::context {
 
 /*
  * Identity of a thread that survives thread-id reuse and tells us when the thread has exited.
@@ -64,4 +64,4 @@ class ContextAffinity {
     std::shared_ptr<ThreadToken> owner_;
 };
 
-} // namespace tessera
+} // namespace tessera::context

@@ -8,7 +8,7 @@
 #include "software_renderer.hpp"
 #include <mutex>
 
-namespace tessera {
+namespace tessera::context {
 namespace {
 
 constexpr unsigned kGlVendor = 0x1F00, kGlRenderer = 0x1F01, kGlVersion = 0x1F02;
@@ -237,4 +237,4 @@ TesseraResult verifyContext(const TesseraContextConfig& c, const TesseraContextI
     return TESSERA_SUCCESS;
 }
 
-} // namespace tessera
+} // namespace tessera::context
