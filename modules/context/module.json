@@ -1,10 +1,14 @@
 {
   "schema": 1,
   "name": "context",
+  "summary": "Tessera: OpenGL / OpenGL ES context creation with a stable C API",
   "layer": 3,
   "cpu_only": false,
   "depends": [],
+  "prefix": "TESSERA",
+  "header": "include/tessera/tessera.h",
   "sources": "cmake/sources.json",
+  "files": [],
   "extra": [
     "LICENSE",
     "NOTICE",

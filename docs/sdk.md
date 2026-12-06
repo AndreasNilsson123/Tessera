@@ -232,6 +232,8 @@ template backend and the conformance suite, with `docs/porting.md`), the optiona
 any file with a NUL byte or one that the manifest does not list. Tests, `tessera-diag` and the Java classes are not in it (they live in the
 full repository, as the release jar does).
 
+Other modules (docs/engine-plan.md): `make-sdk.py --modules math` (or `math,context`) exports those modules and what they depend on, named `tessera-sdk-<modules>-src`, with a README and `tessera-sdk.json` that list each module's version and ABI. The module descriptions are `modules/*/module.json`; `scripts/check-modules.py` checks them, and `scripts/module-smoke.py --modules <list>` builds and tests the export from an empty directory. `--previous` is for the Tessera SDK alone.
+
 Reproducibility: files are normalised to LF, sorted and stamped with one time, so the file contents and `tessera-sdk.json` are
 the same on every machine; the archive bytes are the same for the same Python and zlib (checked by `make-sdk.py --self-test`).
 

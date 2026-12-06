@@ -20,6 +20,9 @@ if(Python3_Interpreter_FOUND)
     # modules/*/module.json: the building blocks, their layers and dependencies (docs/engine-plan.md).
     add_test(NAME modules_check COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/check-modules.py)
     add_test(NAME modules_check_selftest COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/check-modules.py --self-test)
+    # An exported subset stands alone: archive of the math module only, built and tested from an empty directory (math + context is run by CI's sdk job).
+    add_test(NAME module_export_math COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/module-smoke.py --modules math)
+    set_tests_properties(module_export_math PROPERTIES TIMEOUT 300)
     # The source SDK generator: byte-identical rebuilds, contents and hashes, LF-normalised, refuses unlisted/binary/missing files.
     add_test(NAME sdk_make_selftest COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/make-sdk.py --self-test)
     # Every TESSERA_* environment variable is read through one function, so TESSERA_NO_ENV can switch them all off.

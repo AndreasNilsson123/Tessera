@@ -55,7 +55,7 @@ The owner picked all four blocks for the first round; splitting them into three 
 
 ## Per module (checklist for adding one)
 
-- [ ] Own prefix, own header under `include/<module>/`, own version macros and `GetBuildInfo`
+- [ ] Own prefix, own header under `include/<module>/`, own version macros (`<PREFIX>_VERSION_*`, `<PREFIX>_ABI_VERSION`); `GetBuildInfo` when it has compiled code
 - [ ] C ABI only at the boundary; `structSize` on every struct that crosses it; opaque handles
 - [ ] Declares its dependencies and the cpu-only flag
 - [ ] ABI baseline file and the existing ABI-diff check cover it
@@ -93,7 +93,7 @@ is out of scope for the first version.
 - Conventions stated once and tested: right-handed, column-major storage, clip depth range 0..1 with a switch for -1..1.
   The GL clip-space difference is handled here, not in each caller.
 - Geometry tests: ray/AABB, ray/sphere, ray/triangle, AABB/AABB, sphere/AABB, plane classification.
-- Allocators: linear (per-frame), pool and stack, plus an allocator interface the other modules accept.
+- Allocators: linear (per-frame; with a mark and rewind it is also the stack) and pool, plus an allocator interface the other modules accept.
 - No dependency and no platform code, so it also exports as a plain header-and-source pair.
 
 **culling (layer 2)**
@@ -190,7 +190,7 @@ something that is missing? Tessera answers in three tiers, and the engine module
 | Milestone | Contents | Done when |
 |---|---|---|
 | E0 | `modules/` layout, `module.json`, dependency check, export tool with only Tessera in it | exporting `context` alone reproduces today's SDK (verified: same bytes as before the change; `modules_check`, `modules_check_selftest`) |
-| E1 | math | all listed operations tested against references; exports alone; ABI baseline recorded |
+| E1 | math | all listed operations tested against references; exports alone; ABI baseline recorded. **Done locally on Windows (MSVC) and, once WSL has run, Linux; see "E1 status" below** |
 | E2 | culling (frustum, batched, hierarchy, distance) | agrees with the scalar reference under random input; exports with math only; benchmark baseline |
 | E3 | culling: software occlusion | tested against a brute-force reference; feature switch keeps the entry point |
 | E4 | draw: device interface, buffers, shaders, pipelines, command recording, frame loop | triangle and instanced scene render on WGL and EGL; fake-device tests for every fallback; context-loss recovery tested |
@@ -217,7 +217,7 @@ agreement in `ROADMAP.md`).
 ## Open questions
 
 1. **Names and prefixes** (for example `tmath`, `tcull`, `tdraw`).
-2. **Versioning:** per module, or one repository version. One version is simpler but releases unchanged modules.
+2. **Versioning (decided in E1):** per module. Each module's version and ABI number are macros in its own header (`modules/<name>/module.json` names the header and the prefix); an exported archive lists them in `tessera-sdk.json` and is named after its modules (`tessera-sdk-math-context-src`), not after one version.
 3. **Shaders** (batch 2): GLSL only, or a cross-compiler so a later Vulkan backend can share them.
 4. **Release assets:** one SDK archive per module subset on demand, or fixed bundles such as `core` and `full`.
 5. **Directory layout:** where Tessera's sources move, if at all. Moving them touches the SDK file list, the ABI baseline
@@ -227,3 +227,24 @@ agreement in `ROADMAP.md`).
 
 Scene graph, ECS, physics, audio, input, asset pipeline and scripting. They belong to a possible game layer and are out of
 scope until the renderer blocks exist.
+
+## E1 status (math)
+
+`modules/math` (docs/math.md): a header-only INTERFACE library, `tmath`, C99 and C++17. Types are floats only.
+Built: vectors, 3x3 and 4x4 matrices with inverse, look-at, perspective and orthographic projections for every combination of
+reverse-Z, infinite far and 0..1 / -1..1 clip depth, quaternions with slerp and compose/decompose, boxes, spheres, planes, rays,
+frustum extraction and conservative classification, a linear (with mark/rewind) and a pool allocator behind a `tmAllocator`
+interface.
+
+Changes from the plan above, decided while building it:
+- **Header only, so no `GetBuildInfo` or exported functions:** the ABI is the layout of the types (sizes asserted at compile time in
+  `tmath.h`) plus `TMATH_ABI_VERSION`. There is no symbol list for `abi-check.py` to compare, so no baseline file.
+- **Frustum construction and per-object classification are in math, not culling.** They are a few lines each and culling's scalar
+  reference needs them; culling will add the batched, hierarchical and occlusion forms.
+- **Not done:** double-precision variants, SIMD, Vec2/Vec4 length and normalise, shear in decompose. None is needed yet.
+- **Mat4 inverse is general and computed in double** (about 3x slower than an affine inverse); a fast affine inverse can be added
+  next to it when a hot path asks for one.
+
+Checks added: `check-modules.py` now scans a cpu-only module's files for GL, window-system, `dlfcn.h` and Tessera includes and reads each
+module's version macros; `make-sdk.py --modules a,b` exports any set (math alone gets a generated top-level `CMakeLists.txt`; with
+context, Tessera's own is kept and picks up `modules/*`); `module-smoke.py` builds and tests an export from an empty directory.

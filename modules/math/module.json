@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "name": "math",
+  "summary": "tmath: vectors, matrices, quaternions, bounding volumes, frustums and allocators (header only, no GPU)",
+  "layer": 1,
+  "cpu_only": true,
+  "depends": [],
+  "prefix": "TMATH",
+  "header": "modules/math/include/tmath/tmath.h",
+  "sources": "",
+  "files": [
+    "modules/math/CMakeLists.txt",
+    "modules/math/include/tmath/tmath.h",
+    "modules/math/include/tmath/tm_vec.h",
+    "modules/math/include/tmath/tm_mat.h",
+    "modules/math/include/tmath/tm_quat.h",
+    "modules/math/include/tmath/tm_geom.h",
+    "modules/math/include/tmath/tm_alloc.h",
+    "modules/math/tests/test_math.c",
+    "modules/math/tests/test_math_cpp.cpp"
+  ],
+  "extra": [
+    "LICENSE",
+    "NOTICE",
+    "THIRD_PARTY_NOTICES.md",
+    "docs/math.md"
+  ]
+}

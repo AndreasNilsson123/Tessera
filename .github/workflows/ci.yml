@@ -395,6 +395,11 @@ jobs:
       - name: Also from the tar.gz
         shell: bash
         run: python scripts/sdk-smoke.py --archive "$RUNNER_TEMP"/sdk/tessera-*-sdk-src.tar.gz
+      - name: Module subsets from an empty directory (math alone, math with context)
+        shell: bash
+        run: |
+          python scripts/module-smoke.py --modules math
+          python scripts/module-smoke.py --modules math,context
       - name: Keep the file list for the comparison
         shell: bash
         run: |

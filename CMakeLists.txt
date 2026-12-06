@@ -221,6 +221,15 @@ if(TESSERA_BUILD_TOOLS)
     endif()
 endif()
 
+# The engine modules beside Tessera (docs/engine-plan.md); an SDK archive holds only the ones it was asked for.
+file(GLOB _tessera_module_dirs LIST_DIRECTORIES true "${CMAKE_CURRENT_SOURCE_DIR}/modules/*")
+foreach(_dir IN LISTS _tessera_module_dirs)
+    if(EXISTS "${_dir}/CMakeLists.txt")
+        get_filename_component(_name "${_dir}" NAME)
+        add_subdirectory("${_dir}" "modules/${_name}")
+    endif()
+endforeach()
+
 if(TESSERA_BUILD_JAVA)
     add_subdirectory(bindings/java)
 endif()
