@@ -25,7 +25,7 @@ import tempfile
 import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-HEADER = os.path.join(ROOT, "include", "tessera", "tessera.h")
+HEADER = os.path.join(ROOT, "modules", "context", "include", "tessera", "tessera.h")
 LICENSE_NAMES = re.compile(r"^(licen[cs]e|copying|notice|third_party_notices|licenses\.)", re.I)
 FIXED_TIME = (2026, 1, 1, 0, 0, 0)
 

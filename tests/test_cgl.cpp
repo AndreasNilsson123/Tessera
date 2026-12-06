@@ -4,7 +4,7 @@
 // platforms.
 //
 // STATUS: written without access to a Mac, never run. It exists so that the first run on real hardware
-// immediately shows whether the hand-declared CGL constants in src/platform/cgl/cgl_types.hpp are right: the
+// immediately shows whether the hand-declared CGL constants in modules/context/src/platform/cgl/cgl_types.hpp are right: the
 // raw "other library" context below is created with the very same attribute values, so a wrong constant fails
 // here instead of silently mis-selecting a pixel format. Apple's GL implementation is also the only thing
 // that can show whether the colour-size heuristic and the version/profile behaviour the backend assumes hold

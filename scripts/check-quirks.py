@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Tessera contributors
-"""Checks the driver quirk table (src/platform/common/quirks.def, ROADMAP 12.3, ADR 0020) and keeps docs/quirks.md equal to it.
+"""Checks the driver quirk table (modules/context/src/platform/common/quirks.def, ROADMAP 12.3, ADR 0020) and keeps docs/quirks.md equal to it.
 
   check-quirks.py                       validate the table, print it, say which entries are stale
   check-quirks.py --embed DOC           write the generated table into DOC between <!-- quirks:generated:begin --> and ...:end -->
@@ -18,9 +18,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DEF = ROOT / "src" / "platform" / "common" / "quirks.def"
-HEADER = ROOT / "include" / "tessera" / "tessera.h"
-HPP = ROOT / "src" / "platform" / "common" / "quirks.hpp"
+DEF = ROOT / "modules" / "context" / "src" / "platform" / "common" / "quirks.def"
+HEADER = ROOT / "modules" / "context" / "include" / "tessera" / "tessera.h"
+HPP = ROOT / "modules" / "context" / "src" / "platform" / "common" / "quirks.hpp"
 WARN_MINORS = 2
 FAIL_MINORS = 4
 FIELDS = ["id", "backend", "vendor", "renderer", "os", "driverMin", "driverMax", "action", "symptom", "evidence", "test",

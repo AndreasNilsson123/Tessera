@@ -63,7 +63,7 @@ platform or a backend Tessera does not have (a template backend and a conformanc
 
 | | |
 |---|---|
-| `include/tessera/tessera.h` | the API reference (every function and struct is documented there) |
+| `modules/context/include/tessera/tessera.h` | the API reference (every function and struct is documented there) |
 | `docs/threading.md`, `docs/coexistence.md`, `docs/troubleshooting.md` | living in a shared process |
 | `docs/interop.md`, `docs/diag.md`, `docs/java.md`, `docs/environment.md` | features and configuration |
 | `docs/abi-policy.md`, `docs/adr/` | stability policy and design decisions |

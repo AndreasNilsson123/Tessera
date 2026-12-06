@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Tessera contributors
 #
-# Release: push a tag `vMAJOR.MINOR.PATCH` that matches TESSERA_VERSION_* in include/tessera/tessera.h.
+# Release: push a tag `vMAJOR.MINOR.PATCH` that matches TESSERA_VERSION_* in modules/context/include/tessera/tessera.h.
 #   1. builds the native library on Windows, Linux and macOS (Release, with the Java glue) and runs the tests that need no GPU
 #   2. packages each (ZIP / TGZ with headers, CMake package, tessera-diag, licenses) and keeps its tessera.jar
 #   3. assembles ONE multi-platform jar (+ sources, javadoc, LWJGL adapter, POMs, CycloneDX SBOM, SHA256SUMS, a Maven bundle)
@@ -37,7 +37,7 @@ jobs:
         run: |
           v=$(python3 - <<'EOF'
           import re
-          t = open('include/tessera/tessera.h').read()
+          t = open('modules/context/include/tessera/tessera.h').read()
           print('.'.join(re.search(r'#define TESSERA_VERSION_%s (\d+)' % p, t).group(1) for p in ('MAJOR', 'MINOR', 'PATCH')))
           EOF
           )

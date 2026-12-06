@@ -77,8 +77,8 @@ set(_tessera_target ${TESSERA_EMBED_TARGET})
 add_library(${_tessera_target} STATIC ${_tessera_embed_sources})
 add_library(Tessera::${_tessera_target} ALIAS ${_tessera_target})
 target_include_directories(${_tessera_target}
-    PUBLIC  "$<BUILD_INTERFACE:${TESSERA_SOURCE_ROOT}/include>"
-    PRIVATE "${TESSERA_SOURCE_ROOT}/src")
+    PUBLIC  "$<BUILD_INTERFACE:${TESSERA_SOURCE_ROOT}/modules/context/include>"
+    PRIVATE "${TESSERA_SOURCE_ROOT}/modules/context/src")
 if(NOT "${TESSERA_EXTRA_SOURCES}" STREQUAL "")
     target_sources(${_tessera_target} PRIVATE ${TESSERA_EXTRA_SOURCES})
 endif()

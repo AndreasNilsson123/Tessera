@@ -156,7 +156,7 @@
 
 namespace tessera {
 
-// The TESSERA_FEATURE_* bits of the features this build contains (src/core/build_info.cpp). A function, not a
+// The TESSERA_FEATURE_* bits of the features this build contains (modules/context/src/core/build_info.cpp). A function, not a
 // constant, on purpose: an entry point that returns UNSUPPORTED for a missing feature asks it, and the
 // compiler must not see through it into "unreachable code" warnings.
 uint32_t compiledFeatures();

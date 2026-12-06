@@ -5,7 +5,7 @@
 platform's own OpenGL, EGL, X11 and DXGI libraries at run time; those belong to the operating system and the GPU vendor and are
 not redistributed.
 
-The OpenGL, GLX, WGL, EGL and Xlib declarations in `src/platform/*/` are hand-written from the public specifications (numeric
+The OpenGL, GLX, WGL, EGL and Xlib declarations in `modules/context/src/platform/*/` are hand-written from the public specifications (numeric
 constants and function signatures); no Khronos or X.Org header text is copied.
 
 ## Used only to build and test (downloaded on demand, never part of a release artifact)

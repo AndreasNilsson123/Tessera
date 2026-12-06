@@ -17,9 +17,9 @@
 #
 # Which backends are built is the embedder's choice (ROADMAP 13.3): TESSERA_WITH_WGL / _GLX / _EGL / _CGL / _SOFTWARE and
 # TESSERA_NO_ENV. tessera_resolve_switches() fills in the platform defaults for any that the caller did not set, checks the
-# combination, and tessera_switch_definitions() turns them into the compile definitions that src/core/build_config.hpp reads.
+# combination, and tessera_switch_definitions() turns them into the compile definitions that modules/context/src/core/build_config.hpp reads.
 
-# The optional parts of the library (src/core/build_config.hpp): each can be left out with TESSERA_WITH_<name>=OFF. DXGI is Windows-only.
+# The optional parts of the library (modules/context/src/core/build_config.hpp): each can be left out with TESSERA_WITH_<name>=OFF. DXGI is Windows-only.
 set(TESSERA_FEATURE_NAMES POOL WINDOW_ATTACH TRACE QUIRKS DXGI)
 
 # The platform's default for each backend switch, in TESSERA_DEFAULT_<NAME>.
@@ -87,7 +87,7 @@ function(tessera_check_switches)
     tessera_check_loader_defaults()
 endfunction()
 
-# Defaults baked into the build for what the environment would otherwise choose (src/core/build_config.hpp): the backend list and
+# Defaults baked into the build for what the environment would otherwise choose (modules/context/src/core/build_config.hpp): the backend list and
 # the libraries the EGL, GLX and CGL backends load. Strings; empty = none. Their names after TESSERA_DEFAULT_:
 set(TESSERA_LOADER_DEFAULT_NAMES BACKENDS EGL_LIBRARY GLX_LIBRARY CGL_LIBRARY)
 
@@ -191,7 +191,7 @@ function(tessera_switches_are_custom out)
     set(${out} ${_custom} PARENT_SCOPE)
 endfunction()
 
-# The compile definitions that carry the switches into src/core/build_config.hpp.
+# The compile definitions that carry the switches into modules/context/src/core/build_config.hpp.
 function(tessera_switch_definitions out)
     set(_defs "")
     foreach(_b WGL GLX EGL CGL SOFTWARE)

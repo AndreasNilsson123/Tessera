@@ -82,7 +82,7 @@ def check(root):
     for path in cmake_files:
         with open(path, encoding="utf-8") as f:
             problems += check_cmake_text(os.path.relpath(path, root).replace(os.sep, "/"), f.read())
-    for top in ("src", "include"):
+    for top in ("modules/context/src", "modules/context/include"):
         for dirpath, _dirs, names in os.walk(os.path.join(root, top)):
             for n in sorted(names):
                 if n.endswith((".c", ".cpp", ".h", ".hpp", ".def")):

@@ -35,7 +35,7 @@ else()
 endif()
 
 add_executable(consumer consumer.c)
-target_include_directories(consumer PRIVATE "${TESSERA_ROOT}/include") # the plain header: the program is not part of the engine
+target_include_directories(consumer PRIVATE "${TESSERA_ROOT}/modules/context/include") # the plain header: the program is not part of the engine
 target_link_libraries(consumer PRIVATE engine)
 file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/consumer_path_$<CONFIG>.txt" CONTENT "$<TARGET_FILE:consumer>")
 file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/shared_lib_path_$<CONFIG>.txt" CONTENT "$<TARGET_FILE:engine>")

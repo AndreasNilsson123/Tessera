@@ -8,7 +8,7 @@
 // (porting/conformance/), so a port starts from something that works and breaks it, if it does, in a place
 // the suite can point at. docs/porting.md explains every method.
 //
-// It is a C++ source interface (src/core/backend.hpp), NOT part of the C ABI: it is not exported from shared
+// It is a C++ source interface (modules/context/src/core/backend.hpp), NOT part of the C ABI: it is not exported from shared
 // builds, carries its own version number (TESSERA_BACKEND_API_VERSION) and may change between minor versions
 // of Tessera.
 

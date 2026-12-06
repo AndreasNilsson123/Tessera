@@ -130,7 +130,7 @@ def plan(root, compiler, target, kind, unity, defines_list, out_dir, cxxflags=()
     lib_defs = ["TESSERA_BUILDING"] + (["TESSERA_STATIC"] if kind == "static" else [])
     for name, value in defines.items():
         lib_defs.append(name if value is None else "%s=%s" % (name, value))
-    includes = [os.path.join(root, "include"), os.path.join(root, "src")]
+    includes = [os.path.join(root, "modules", "context", "include"), os.path.join(root, "modules", "context", "src")]
 
     objdir = os.path.join(out_dir, "obj")
     unitdir = os.path.join(out_dir, "unity")
@@ -219,7 +219,7 @@ def plan(root, compiler, target, kind, unity, defines_list, out_dir, cxxflags=()
         "commands": commands,
         "output": output,
         "consumer": {
-            "include_dirs": [os.path.join(root, "include")],
+            "include_dirs": [os.path.join(root, "modules", "context", "include")],
             "definitions": consumer_defs + [d for d in lib_defs if d.startswith("TESSERA_SYMBOL_PREFIX")],
             "libraries": consumer_libs,
             "note": "the library is C++ behind a C API: link a C program with the C++ runtime (already in `libraries` for GNU "

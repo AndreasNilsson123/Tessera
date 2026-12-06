@@ -167,8 +167,8 @@ def main(argv):
         results.append("archive contents")
 
         # The archive's header must be the harness's: the ABI check below reads the harness's copy.
-        with open(os.path.join(root, "include", "tessera", "tessera.h"), "rb") as a, \
-                open(os.path.join(harness, "include", "tessera", "tessera.h"), "rb") as b:
+        with open(os.path.join(root, "modules", "context", "include", "tessera", "tessera.h"), "rb") as a, \
+                open(os.path.join(harness, "modules", "context", "include", "tessera", "tessera.h"), "rb") as b:
             if a.read().replace(b"\r\n", b"\n") != b.read().replace(b"\r\n", b"\n"):
                 raise Failure("the archive's tessera.h differs from the harness checkout's: use the checkout the archive came from")
 

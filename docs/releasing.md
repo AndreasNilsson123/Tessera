@@ -20,7 +20,7 @@ license Apache-2.0, copyright "Tessera contributors". Pre-1.0: the ABI may chang
 
 ## Cutting a release
 
-1. Bump `TESSERA_VERSION_*` in `include/tessera/tessera.h` (the Maven version, jar manifest, CMake package and Conan recipe all
+1. Bump `TESSERA_VERSION_*` in `modules/context/include/tessera/tessera.h` (the Maven version, jar manifest, CMake package and Conan recipe all
    read it) and `packaging/vcpkg/ports/tessera/vcpkg.json`; update `ROADMAP.md` and notes.
 2. `python scripts/release-check.py --rc` (versions agree, ABI baseline current, clean tree, `compat.md` current; the whole checklist and the 1.0 freeze are in `freeze.md`). `scripts/release-check.py --set-version X.Y.Z` writes the version into the header and the vcpkg manifest.
 3. `git tag v<version> && git push --tags`. The `Release` workflow checks the tag against the header, builds every platform,

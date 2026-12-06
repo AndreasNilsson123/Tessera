@@ -25,13 +25,13 @@ class TesseraConan(ConanFile):
     default_options = {"shared": True, "fPIC": True, "tools": True}
 
     def set_version(self):
-        header = os.path.join(self.recipe_folder, "..", "..", "include", "tessera", "tessera.h")
+        header = os.path.join(self.recipe_folder, "..", "..", "modules", "context", "include", "tessera", "tessera.h")
         text = open(header, encoding="utf-8").read()
         self.version = ".".join(re.search(r"#define TESSERA_VERSION_%s (\d+)" % p, text).group(1) for p in ("MAJOR", "MINOR", "PATCH"))
 
     def export_sources(self):
         top = os.path.join(self.recipe_folder, "..", "..")
-        for pattern in ("CMakeLists.txt", "cmake/*", "include/*", "src/*", "tools/*", "LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"):
+        for pattern in ("CMakeLists.txt", "cmake/*", "modules/*", "tools/*", "LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"):
             copy(self, pattern, src=top, dst=self.export_sources_folder)
 
     def config_options(self):

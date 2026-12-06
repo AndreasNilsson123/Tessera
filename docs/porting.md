@@ -4,7 +4,7 @@ This page is for you if the platform you ship for is not one Tessera has a backe
 a console, a vendor's GPU driver), or if you need a backend of your own next to the shipped ones. You build Tessera from source
 ([sdk.md](sdk.md)) and add the backend **from your own tree, without editing a single file of Tessera's**.
 
-> **What this interface is, and is not.** A backend is written against Tessera's C++ source interface (`src/core/backend.hpp` and the
+> **What this interface is, and is not.** A backend is written against Tessera's C++ source interface (`modules/context/src/core/backend.hpp` and the
 > helpers beside it). That interface is **not** part of the C ABI and **not** a promise: it is not exported from shared builds, it
 > has its own version number, `TESSERA_BACKEND_API_VERSION` (now **1**), and it may change in any release, in which case the number goes
 > up and a backend written for the old one stops compiling instead of misbehaving. The C API your *users* see does not change
@@ -47,7 +47,7 @@ with `static_assert(TESSERA_BACKEND_API_VERSION == 1, "...")`, so that a Tessera
 
 ## The two classes
 
-Everything a backend is, is two classes (`src/core/backend.hpp`):
+Everything a backend is, is two classes (`modules/context/src/core/backend.hpp`):
 
 * **`ContextObject`**, one per native context. `describe` says what was **granted** (read back from the driver, never copied from the
   request). `bindCurrent` / `unbindCurrent` talk to the driver; *which thread owns a context is the core's business*, not yours.
@@ -74,20 +74,20 @@ Each line is something the core relies on. The ADR says why.
 
 **What belongs to the caller**
 - [ ] Capture the caller's native current context at the start of anything you do and put it back on every path out
-  (`ScopedForeignState<YourOps>`, `src/core/foreign_state.hpp`; `NullForeignOps` is the empty one). Creating a context **never** leaves one
+  (`ScopedForeignState<YourOps>`, `modules/context/src/core/foreign_state.hpp`; `NullForeignOps` is the empty one). Creating a context **never** leaves one
   current and never disturbs one the caller (or JavaFX, or another toolkit) has current. ADR 0006, 0010, 0013.
 - [ ] `unbindCurrent` releases the native context **only if it is still the native current one** of this thread: some other library may
   have changed it since.
 - [ ] Never terminate, close or unregister a display, connection or device that other components of the process may share (ADR 0006: Tessera
   never calls `eglTerminate`; ADR 0005: the X connection).
-- [ ] Load the platform's libraries through `DynamicLibrary` (`src/core/library.hpp`): by name from the system directory, or by absolute
+- [ ] Load the platform's libraries through `DynamicLibrary` (`modules/context/src/core/library.hpp`): by name from the system directory, or by absolute
   path (`openPath`) when the build pins one; never from the current directory or `PATH`. ADR 0015.
-- [ ] Read no environment variable except through `readEnv` / `envIsSet` (`src/core/env.hpp`): a build with `TESSERA_NO_ENV` relies on it,
+- [ ] Read no environment variable except through `readEnv` / `envIsSet` (`modules/context/src/core/env.hpp`): a build with `TESSERA_NO_ENV` relies on it,
   and `scripts/check-env-policy.py` fails on any other read of a `TESSERA_*` name (add the variable to `docs/environment.md`). ADR 0021.
 
 **Choosing what to create**
 - [ ] List the framebuffer formats the platform offers as `FormatCandidate`s (unique native `id` each) and rank them with
-  `makeWish` + `rankFormats` (`src/platform/common/format_rank.hpp`), **never** by the driver's own order. Strict requests get only formats
+  `makeWish` + `rankFormats` (`modules/context/src/platform/common/format_rank.hpp`), **never** by the driver's own order. Strict requests get only formats
   that meet them completely; best effort also those that lack only what it may give up (`relaxFirst`). `TesseraContextConfig::configIndex`
   (1-based) picks another format of the same ranking. `explainNoFormat` writes the sentence for the error. ADR 0019.
 - [ ] The requested version is a **minimum**, never relaxed (strict or not); `TESSERA_FLAG_EXACT_VERSION` makes it exact; OpenGL ES with
@@ -112,13 +112,13 @@ Each line is something the core relies on. The ADR says why.
 **Telling people what happened**
 - [ ] `traceBackend(name)` first, then `traceConfig` / `traceVersion` / `traceSurface` for each step you try: that is what
   `tesseraGetAttempts` and `tessera-diag --explain` show. `logf` for things worth a log line; never write to stdout or stderr.
-- [ ] A workaround for a specific driver is a **quirk** (`src/platform/common/quirks.def`, ADR 0020), not an `if` on a vendor string: an
+- [ ] A workaround for a specific driver is a **quirk** (`modules/context/src/platform/common/quirks.def`, ADR 0020), not an `if` on a vendor string: an
   entry needs a reproducible symptom, evidence and a test that fails when it is switched off. `quirkApplies("id", identity)` at the place
   it matters.
 
 ## Reading a complete backend: CGL
 
-The macOS backend (`src/platform/cgl/`) is the best worked example: a **complete** backend that is also compiled and tested on every other
+The macOS backend (`modules/context/src/platform/cgl/`) is the best worked example: a **complete** backend that is also compiled and tested on every other
 platform, against a fake library (`tests/fake_cgl.cpp`, `tests/test_cgl_fake.cpp`), so a port can do the same and be tested before it has a
 machine to run on.
 

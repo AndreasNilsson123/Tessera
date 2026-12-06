@@ -14,4 +14,4 @@ Checks: >
   modernize-use-nullptr,
   modernize-use-override
 WarningsAsErrors: ''
-HeaderFilterRegex: '(include/tessera|src)/.*'
+HeaderFilterRegex: '(modules/context/(include/tessera|src))/.*'

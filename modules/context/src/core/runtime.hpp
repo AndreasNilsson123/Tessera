@@ -149,7 +149,7 @@ class Runtime {
     std::atomic<std::size_t> warnAt_{64}; // next live-context count at which to warn
 };
 
-/* Implemented in src/platform/builtin.cpp: registers whichever backends this build contains. */
+/* Implemented in modules/context/src/platform/builtin.cpp: registers whichever backends this build contains. */
 void registerBuiltinBackends(std::vector<std::shared_ptr<Backend>>& out,
                              std::shared_ptr<Backend>* software = nullptr);
 

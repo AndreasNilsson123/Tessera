@@ -5,8 +5,8 @@ on:
     types: [opened, synchronize, ready_for_review, reopened]
     # Only code and build changes are reviewed; docs-only PRs skip it (saves tokens).
     paths:
-      - "src/**"
-      - "include/**"
+      - "modules/*/src/**"
+      - "modules/*/include/**"
       - "bindings/**"
       - "tests/**"
       - "tools/**"

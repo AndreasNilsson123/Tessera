@@ -10,7 +10,7 @@ You need a C++17 compiler (the public header is plain C99).
 
 ## What is public
 
-Only `include/tessera/` is public (`tessera.h`, `tessera_export.h`). Everything under `src/` is private and may change in
+Only `modules/context/include/tessera/` is public (`tessera.h`, `tessera_export.h`). Everything under `src/` is private and may change in
 any release. The C ABI is described in [abi-policy.md](abi-policy.md).
 
 ## The list of source files
@@ -198,7 +198,7 @@ All three are built by CI, from this checkout and from the archive:
 include directory, definitions, libraries), `--unity` builds one generated translation unit per component instead of one per file.
 
 ```sh
-python cmake/build-recipe.py --compiler gcc                      # prints: g++ -std=c++17 -O2 -fPIC -fvisibility=hidden ... -c src/core/api.cpp -o ...
+python cmake/build-recipe.py --compiler gcc                      # prints: g++ -std=c++17 -O2 -fPIC -fvisibility=hidden ... -c modules/context/src/core/api.cpp -o ...
 python cmake/build-recipe.py --compiler clang --kind shared --run --out build-tessera
 python cmake/build-recipe.py --compiler msvc --define TESSERA_WITH_EGL=0 --define TESSERA_NO_ENV --run
 python cmake/build-recipe.py --compiler gcc --cxx aarch64-linux-gnu-g++ --ar aarch64-linux-gnu-ar --target linux --run     # a cross build

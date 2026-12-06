@@ -12,59 +12,59 @@
     "let tests run it against a fake library) but linked into the product only when 'when' matches."
   ],
   "public_headers": [
-    "include/tessera/tessera.h",
-    "include/tessera/tessera_export.h",
-    "include/tessera/tessera_prefix.h"
+    "modules/context/include/tessera/tessera.h",
+    "modules/context/include/tessera/tessera_export.h",
+    "modules/context/include/tessera/tessera_prefix.h"
   ],
   "components": [
     {
       "name": "core",
       "when": ["any"],
       "sources": [
-        "src/core/api.cpp",
-        "src/core/build_info.cpp",
-        "src/core/config.cpp",
-        "src/core/env.cpp",
-        "src/core/error.cpp",
-        "src/core/library.cpp",
-        "src/core/log.cpp",
-        "src/core/runtime.cpp",
-        "src/core/thread_affinity.cpp",
-        "src/core/trace.cpp",
-        "src/core/version.cpp",
-        "src/platform/builtin.cpp",
-        "src/platform/common/arb_context.cpp",
-        "src/platform/common/gl_debug.cpp",
-        "src/platform/common/gl_query.cpp",
-        "src/platform/common/quirks.cpp"
+        "modules/context/src/core/api.cpp",
+        "modules/context/src/core/build_info.cpp",
+        "modules/context/src/core/config.cpp",
+        "modules/context/src/core/env.cpp",
+        "modules/context/src/core/error.cpp",
+        "modules/context/src/core/library.cpp",
+        "modules/context/src/core/log.cpp",
+        "modules/context/src/core/runtime.cpp",
+        "modules/context/src/core/thread_affinity.cpp",
+        "modules/context/src/core/trace.cpp",
+        "modules/context/src/core/version.cpp",
+        "modules/context/src/platform/builtin.cpp",
+        "modules/context/src/platform/common/arb_context.cpp",
+        "modules/context/src/platform/common/gl_debug.cpp",
+        "modules/context/src/platform/common/gl_query.cpp",
+        "modules/context/src/platform/common/quirks.cpp"
       ],
       "files": [
-        "src/core/backend.hpp",
-        "src/core/boundary.hpp",
-        "src/core/build_config.hpp",
-        "src/core/config.hpp",
-        "src/core/env.hpp",
-        "src/core/error.hpp",
-        "src/core/foreign_state.hpp",
-        "src/core/handle_table.hpp",
-        "src/core/library.hpp",
-        "src/core/log.hpp",
-        "src/core/runtime.hpp",
-        "src/core/thread_affinity.hpp",
-        "src/core/trace.hpp",
-        "src/platform/common/arb_context.hpp",
-        "src/platform/common/context_priority.hpp",
-        "src/platform/common/create_errors.hpp",
-        "src/platform/common/device_select.hpp",
-        "src/platform/common/format_rank.hpp",
-        "src/platform/common/gl_debug.hpp",
-        "src/platform/common/gl_query.hpp",
-        "src/platform/common/quirks.def",
-        "src/platform/common/quirks.hpp",
-        "src/platform/common/share_format.hpp",
-        "src/platform/common/software_renderer.hpp",
-        "src/platform/common/swap_control.hpp",
-        "src/platform/common/version_negotiation.hpp"
+        "modules/context/src/core/backend.hpp",
+        "modules/context/src/core/boundary.hpp",
+        "modules/context/src/core/build_config.hpp",
+        "modules/context/src/core/config.hpp",
+        "modules/context/src/core/env.hpp",
+        "modules/context/src/core/error.hpp",
+        "modules/context/src/core/foreign_state.hpp",
+        "modules/context/src/core/handle_table.hpp",
+        "modules/context/src/core/library.hpp",
+        "modules/context/src/core/log.hpp",
+        "modules/context/src/core/runtime.hpp",
+        "modules/context/src/core/thread_affinity.hpp",
+        "modules/context/src/core/trace.hpp",
+        "modules/context/src/platform/common/arb_context.hpp",
+        "modules/context/src/platform/common/context_priority.hpp",
+        "modules/context/src/platform/common/create_errors.hpp",
+        "modules/context/src/platform/common/device_select.hpp",
+        "modules/context/src/platform/common/format_rank.hpp",
+        "modules/context/src/platform/common/gl_debug.hpp",
+        "modules/context/src/platform/common/gl_query.hpp",
+        "modules/context/src/platform/common/quirks.def",
+        "modules/context/src/platform/common/quirks.hpp",
+        "modules/context/src/platform/common/share_format.hpp",
+        "modules/context/src/platform/common/software_renderer.hpp",
+        "modules/context/src/platform/common/swap_control.hpp",
+        "modules/context/src/platform/common/version_negotiation.hpp"
       ]
     },
     {
@@ -72,16 +72,16 @@
       "option": "TESSERA_WITH_WGL",
       "when": ["windows"],
       "sources": [
-        "src/platform/win32/adapter.cpp",
-        "src/platform/win32/wgl_api.cpp",
-        "src/platform/win32/wgl_backend.cpp",
-        "src/platform/win32/window_host.cpp"
+        "modules/context/src/platform/win32/adapter.cpp",
+        "modules/context/src/platform/win32/wgl_api.cpp",
+        "modules/context/src/platform/win32/wgl_backend.cpp",
+        "modules/context/src/platform/win32/window_host.cpp"
       ],
       "files": [
-        "src/platform/win32/adapter.hpp",
-        "src/platform/win32/wgl_api.hpp",
-        "src/platform/win32/wgl_backend.hpp",
-        "src/platform/win32/window_host.hpp"
+        "modules/context/src/platform/win32/adapter.hpp",
+        "modules/context/src/platform/win32/wgl_api.hpp",
+        "modules/context/src/platform/win32/wgl_backend.hpp",
+        "modules/context/src/platform/win32/window_host.hpp"
       ]
     },
     {
@@ -89,13 +89,13 @@
       "option": "TESSERA_WITH_GLX",
       "when": ["unix"],
       "sources": [
-        "src/platform/x11/glx_api.cpp",
-        "src/platform/x11/glx_backend.cpp"
+        "modules/context/src/platform/x11/glx_api.cpp",
+        "modules/context/src/platform/x11/glx_backend.cpp"
       ],
       "files": [
-        "src/platform/x11/glx_api.hpp",
-        "src/platform/x11/glx_backend.hpp",
-        "src/platform/x11/x11_types.hpp"
+        "modules/context/src/platform/x11/glx_api.hpp",
+        "modules/context/src/platform/x11/glx_backend.hpp",
+        "modules/context/src/platform/x11/x11_types.hpp"
       ]
     },
     {
@@ -104,13 +104,13 @@
       "option": "TESSERA_WITH_EGL",
       "when": ["windows", "unix"],
       "sources": [
-        "src/platform/egl/egl_api.cpp",
-        "src/platform/egl/egl_backend.cpp"
+        "modules/context/src/platform/egl/egl_api.cpp",
+        "modules/context/src/platform/egl/egl_backend.cpp"
       ],
       "files": [
-        "src/platform/egl/egl_api.hpp",
-        "src/platform/egl/egl_backend.hpp",
-        "src/platform/egl/egl_types.hpp"
+        "modules/context/src/platform/egl/egl_api.hpp",
+        "modules/context/src/platform/egl/egl_backend.hpp",
+        "modules/context/src/platform/egl/egl_types.hpp"
       ]
     },
     {
@@ -118,10 +118,10 @@
       "comment": "Saving and releasing the other API's current context when GLX and EGL live in one process (Mesa allows one per thread).",
       "when": ["unix"],
       "sources": [
-        "src/platform/common/cross_api.cpp"
+        "modules/context/src/platform/common/cross_api.cpp"
       ],
       "files": [
-        "src/platform/common/cross_api.hpp"
+        "modules/context/src/platform/common/cross_api.hpp"
       ]
     },
     {
@@ -130,13 +130,13 @@
       "when": ["apple"],
       "separate": true,
       "sources": [
-        "src/platform/cgl/cgl_api.cpp",
-        "src/platform/cgl/cgl_backend.cpp"
+        "modules/context/src/platform/cgl/cgl_api.cpp",
+        "modules/context/src/platform/cgl/cgl_backend.cpp"
       ],
       "files": [
-        "src/platform/cgl/cgl_api.hpp",
-        "src/platform/cgl/cgl_backend.hpp",
-        "src/platform/cgl/cgl_types.hpp"
+        "modules/context/src/platform/cgl/cgl_api.hpp",
+        "modules/context/src/platform/cgl/cgl_backend.hpp",
+        "modules/context/src/platform/cgl/cgl_types.hpp"
       ]
     }
   ]

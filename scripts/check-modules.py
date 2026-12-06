@@ -140,7 +140,7 @@ def self_test():
 
     def fake(name, layer, cpu, deps):
         return {"schema": 1, "name": name, "summary": "x", "layer": layer, "cpu_only": cpu, "depends": deps, "prefix": "TESSERA",
-                "header": "include/tessera/tessera.h", "sources": "", "files": [], "extra": [], "_dir": name}
+                "header": "modules/context/include/tessera/tessera.h", "sources": "", "files": [], "extra": [], "_dir": name}
 
     good = {"math": fake("math", 1, True, []), "culling": fake("culling", 2, True, ["math"]),
             "context": fake("context", 3, False, []), "draw": fake("draw", 4, False, ["math", "context"])}

@@ -47,7 +47,7 @@ NATIVE_NAMES = {"windows": "tessera.dll", "linux": "libtessera.so", "macos": "li
 
 
 def project_version():
-    text = open(os.path.join(ROOT, "include", "tessera", "tessera.h"), encoding="utf-8").read()
+    text = open(os.path.join(ROOT, "modules", "context", "include", "tessera", "tessera.h"), encoding="utf-8").read()
     parts = [re.search(r"#define TESSERA_VERSION_%s (\d+)" % p, text).group(1) for p in ("MAJOR", "MINOR", "PATCH")]
     return ".".join(parts)
 
@@ -222,7 +222,7 @@ def main():
 
     version = args.version or project_version()
     if args.version and args.version != project_version():
-        sys.exit(f"--version {args.version} does not match include/tessera/tessera.h ({project_version()})")
+        sys.exit(f"--version {args.version} does not match modules/context/include/tessera/tessera.h ({project_version()})")
     natives = {}
     for item in args.native:
         key, _, path = item.partition("=")

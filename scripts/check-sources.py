@@ -54,7 +54,7 @@ def listed_files(manifest):
 
 def files_on_disk(root):
     found = set()
-    for top in ("src", "include"):
+    for top in ("modules/context/src", "modules/context/include"):
         for dirpath, _dirs, names in os.walk(os.path.join(root, top)):
             for n in names:
                 if n in IGNORED_NAMES:
@@ -102,10 +102,10 @@ def check(root):
             problems.append(f"{MANIFEST}: '{path}' is under 'sources' but is not a compile unit")
         if kind in ("file", "public") and path.endswith(COMPILE_EXT):
             problems.append(f"{MANIFEST}: '{path}' is a compile unit and must be under 'sources', not 'files'")
-        if kind == "public" and not path.startswith("include/"):
-            problems.append(f"{MANIFEST}: public header '{path}' must be under include/")
-        if kind != "public" and not path.startswith("src/"):
-            problems.append(f"{MANIFEST}: '{path}' ({owner}) must be under src/ (only public_headers live in include/)")
+        if kind == "public" and not path.startswith("modules/context/include/"):
+            problems.append(f"{MANIFEST}: public header '{path}' must be under modules/context/include/")
+        if kind != "public" and not path.startswith("modules/context/src/"):
+            problems.append(f"{MANIFEST}: '{path}' ({owner}) must be under modules/context/src/ (only public_headers live in include/)")
 
     disk = files_on_disk(root)
     for path in sorted(disk - set(seen)):
@@ -121,8 +121,8 @@ def check(root):
         for inc in INCLUDE_RE.findall(text):
             candidates = [
                 os.path.normpath(os.path.join(os.path.dirname(path), inc)).replace(os.sep, "/"),
-                "src/" + inc,
-                "include/" + inc,
+                "modules/context/src/" + inc,
+                "modules/context/include/" + inc,
             ]
             if not any(c in seen for c in candidates):
                 problems.append(f'{path}: #include "{inc}" does not resolve to a file listed in {MANIFEST}')
@@ -145,7 +145,8 @@ def self_test():
     with tempfile.TemporaryDirectory() as tmp:
         base = os.path.join(tmp, "base")
         os.makedirs(base)
-        for top in ("src", "include", "cmake"):
+        for top in ("modules/context/src", "modules/context/include", "cmake"):
+            os.makedirs(os.path.dirname(os.path.join(base, top)), exist_ok=True)
             shutil.copytree(os.path.join(DEFAULT_ROOT, top), os.path.join(base, top))
 
         clean = check(base)
@@ -170,11 +171,11 @@ def self_test():
                 json.dump(data, f)
 
         def unlisted_file(work):
-            with open(os.path.join(work, "src", "core", "extra.cpp"), "w") as f:
+            with open(os.path.join(work, "modules", "context", "src", "core", "extra.cpp"), "w") as f:
                 f.write("// new\n")
 
         def missing_file(work):
-            os.remove(os.path.join(work, "src", "core", "log.cpp"))
+            os.remove(os.path.join(work, "modules", "context", "src", "core", "log.cpp"))
 
         def duplicate(work):
             edit_manifest(work, lambda d: d["components"][1]["sources"].append(d["components"][0]["sources"][0]))
@@ -189,11 +190,11 @@ def self_test():
             edit_manifest(work, f)
 
         def dangling_include(work):
-            with open(os.path.join(work, "src", "core", "log.cpp"), "a") as f:
+            with open(os.path.join(work, "modules", "context", "src", "core", "log.cpp"), "a") as f:
                 f.write('#include "core/does_not_exist.hpp"\n')
 
         def removed_listing(work):
-            edit_manifest(work, lambda d: d["components"][0]["files"].remove("src/core/trace.hpp"))
+            edit_manifest(work, lambda d: d["components"][0]["files"].remove("modules/context/src/core/trace.hpp"))
 
         def wrong_version(work):
             edit_manifest(work, lambda d: d.update(manifest_version=2))

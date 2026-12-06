@@ -3,7 +3,7 @@
 # Copyright 2026 Tessera contributors
 """Makes docs/abi-policy.md executable.
 
-Reads include/tessera/tessera.h and compares its ABI with a stored baseline (docs/abi/baseline.json):
+Reads modules/context/include/tessera/tessera.h and compares its ABI with a stored baseline (docs/abi/baseline.json):
 
   * functions: every baseline function must still exist with the same signature (new ones are additions);
   * structs:   every non-reserved baseline field keeps its name, type and offset; the size never shrinks; the space that
@@ -30,9 +30,9 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-HEADER = os.path.join(ROOT, "include", "tessera", "tessera.h")
+HEADER = os.path.join(ROOT, "modules", "context", "include", "tessera", "tessera.h")
 BASELINE = os.path.join(ROOT, "docs", "abi", "baseline.json")
-PREFIX_HEADER = os.path.join(ROOT, "include", "tessera", "tessera_prefix.h")
+PREFIX_HEADER = os.path.join(ROOT, "modules", "context", "include", "tessera", "tessera_prefix.h")
 
 # size == alignment for every scalar the header uses
 SCALARS = {

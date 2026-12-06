@@ -23,7 +23,7 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-HEADER = os.path.join(ROOT, "include", "tessera", "tessera.h")
+HEADER = os.path.join(ROOT, "modules", "context", "include", "tessera", "tessera.h")
 VCPKG = os.path.join(ROOT, "packaging", "vcpkg", "ports", "tessera", "vcpkg.json")
 JAVA_NATIVES = os.path.join(ROOT, "bindings", "java", "src", "main", "java", "io", "github", "andreasnilsson123",
                             "tessera", "internal", "Natives.java")

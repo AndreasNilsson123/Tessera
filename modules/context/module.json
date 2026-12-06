@@ -6,7 +6,7 @@
   "cpu_only": false,
   "depends": [],
   "prefix": "TESSERA",
-  "header": "include/tessera/tessera.h",
+  "header": "modules/context/include/tessera/tessera.h",
   "sources": "cmake/sources.json",
   "files": [],
   "extra": [

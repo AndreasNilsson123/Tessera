@@ -2,8 +2,8 @@
 # Copyright 2026 Tessera contributors
 cmake_minimum_required(VERSION 3.21)
 
-# Single source of truth for the version: include/tessera/tessera.h
-file(READ "${CMAKE_CURRENT_SOURCE_DIR}/include/tessera/tessera.h" _tessera_header)
+# Single source of truth for the version: modules/context/include/tessera/tessera.h
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/modules/context/include/tessera/tessera.h" _tessera_header)
 foreach(_part MAJOR MINOR PATCH)
     string(REGEX MATCH "#define TESSERA_VERSION_${_part} ([0-9]+)" _m "${_tessera_header}")
     if(NOT _m)
@@ -112,8 +112,8 @@ message(STATUS "Tessera components: ${TESSERA_COMPONENTS}")
 # the shared library deliberately does not export).
 add_library(tessera_core OBJECT ${TESSERA_CORE_SOURCES})
 target_include_directories(tessera_core
-    PUBLIC  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-    PRIVATE src)
+    PUBLIC  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/modules/context/include>
+    PRIVATE modules/context/src)
 target_compile_definitions(tessera_core PRIVATE TESSERA_BUILDING ${TESSERA_SWITCH_DEFINITIONS})
 if(NOT "${TESSERA_EXTRA_SOURCES}" STREQUAL "")
     target_sources(tessera_core PRIVATE ${TESSERA_EXTRA_SOURCES})
@@ -138,8 +138,8 @@ endif()
 # linked into (and registered by) the library on Apple platforms.
 add_library(tessera_cgl OBJECT ${TESSERA_CGL_SOURCES})
 target_include_directories(tessera_cgl
-    PUBLIC  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-    PRIVATE src)
+    PUBLIC  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/modules/context/include>
+    PRIVATE modules/context/src)
 # The same definitions as the core (symbol prefix, loader defaults, TESSERA_NO_ENV): cgl_api.cpp reads them too.
 target_compile_definitions(tessera_cgl PRIVATE TESSERA_BUILDING ${TESSERA_SWITCH_DEFINITIONS})
 if(NOT TESSERA_BUILD_SHARED)
@@ -189,7 +189,7 @@ if(WIN32)
     target_link_libraries(tessera PRIVATE gdi32 user32)
 endif()
 target_include_directories(tessera
-    PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/modules/context/include>
            $<INSTALL_INTERFACE:include>)
 
 if(NOT "${TESSERA_SYMBOL_PREFIX}" STREQUAL "")
@@ -245,7 +245,7 @@ if(TESSERA_INSTALL)
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
         LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
         ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
-    install(DIRECTORY include/tessera DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+    install(DIRECTORY modules/context/include/tessera DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
     install(EXPORT TesseraTargets NAMESPACE Tessera:: FILE TesseraTargets.cmake
         DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/Tessera)
     configure_package_config_file(cmake/TesseraConfig.cmake.in

@@ -2,7 +2,7 @@
 # Copyright 2026 Tessera contributors
 #
 # ctest driver for `cxx_standard`: each target in TARGETS (separated by '|') compiles one Tessera unit as C++14 and must FAIL with
-# the message from include/tessera/tessera_export.h.
+# the message from modules/context/include/tessera/tessera_export.h.
 #   cmake -DBUILD_DIR=... -DCONFIG=... -DTARGETS=a|b|c -P cxx14_probe.cmake
 if(NOT CONFIG)
     set(CONFIG Debug)

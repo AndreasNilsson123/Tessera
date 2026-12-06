@@ -5,7 +5,7 @@
 
 A product that compiles Tessera with TESSERA_NO_ENV promises its users that no environment variable of theirs can choose which
 driver or library gets loaded. That promise holds only if there is exactly one place that reads the environment for Tessera's own
-names: src/core/env.cpp. This check fails on
+names: modules/context/src/core/env.cpp. This check fails on
 
   * a call of getenv / std::getenv / _dupenv_s / secure_getenv / GetEnvironmentVariable anywhere under src/ outside env.cpp whose
     argument names a TESSERA_ variable (or is not a string literal, so that it cannot be shown to be harmless);
@@ -33,7 +33,7 @@ WRAPPED = re.compile(r"\b(?:readEnv|envIsSet)\s*\(\s*\"(TESSERA_[A-Z0-9_]+)\"")
 
 
 def source_files(root):
-    for dirpath, _dirs, names in os.walk(os.path.join(root, "src")):
+    for dirpath, _dirs, names in os.walk(os.path.join(root, "modules", "context", "src")):
         for n in names:
             if n.endswith((".cpp", ".hpp", ".h", ".c")):
                 yield os.path.join(dirpath, n)
@@ -55,7 +55,7 @@ def check(root):
         rel = os.path.relpath(path, root).replace(os.sep, "/")
         with open(path, encoding="utf-8", errors="replace") as f:
             text = f.read()
-        in_env_cpp = rel == "src/core/env.cpp"
+        in_env_cpp = rel == "modules/context/src/core/env.cpp"
         for m in RAW_READ.finditer(text):
             if in_env_cpp:
                 continue
@@ -81,7 +81,7 @@ def self_test():
     with tempfile.TemporaryDirectory() as tmp:
         base = os.path.join(tmp, "base")
         os.makedirs(os.path.join(base, "docs"))
-        shutil.copytree(os.path.join(DEFAULT_ROOT, "src"), os.path.join(base, "src"))
+        shutil.copytree(os.path.join(DEFAULT_ROOT, "modules", "context", "src"), os.path.join(base, "modules", "context", "src"))
         shutil.copy(os.path.join(DEFAULT_ROOT, "docs", "environment.md"), os.path.join(base, "docs"))
         if check(base):
             failures.append("the unmodified tree reported problems: " + "; ".join(check(base)[:3]))
@@ -101,18 +101,18 @@ def self_test():
                     fh.write(text)
             return f
 
-        mutate("getenv of a TESSERA variable", append("src/core/log.cpp", '\nstatic const char* leak = std::getenv("TESSERA_BACKEND");\n'),
+        mutate("getenv of a TESSERA variable", append("modules/context/src/core/log.cpp", '\nstatic const char* leak = std::getenv("TESSERA_BACKEND");\n'),
                "reads the TESSERA variable TESSERA_BACKEND directly")
-        mutate("getenv of a name that is not a literal", append("src/core/log.cpp", "\nstatic const char* leak2 = getenv(name);\n"),
+        mutate("getenv of a name that is not a literal", append("modules/context/src/core/log.cpp", "\nstatic const char* leak2 = getenv(name);\n"),
                "not a string literal")
-        mutate("_dupenv_s of a TESSERA variable", append("src/core/log.cpp", '\nstatic int leak3 = _dupenv_s(&p, &n, "TESSERA_X");\n'),
+        mutate("_dupenv_s of a TESSERA variable", append("modules/context/src/core/log.cpp", '\nstatic int leak3 = _dupenv_s(&p, &n, "TESSERA_X");\n'),
                "reads the TESSERA variable TESSERA_X")
-        mutate("an undocumented variable", append("src/core/log.cpp", '\nstatic bool b = readEnv("TESSERA_NOT_DOCUMENTED", s);\n'),
+        mutate("an undocumented variable", append("modules/context/src/core/log.cpp", '\nstatic bool b = readEnv("TESSERA_NOT_DOCUMENTED", s);\n'),
                "not described in docs/environment.md")
         # A system variable and the wrapper itself are fine.
         work = os.path.join(tmp, "ok")
         shutil.copytree(base, work)
-        with open(os.path.join(work, "src", "core", "log.cpp"), "a", encoding="utf-8") as fh:
+        with open(os.path.join(work, "modules", "context", "src", "core", "log.cpp"), "a", encoding="utf-8") as fh:
             fh.write('\nstatic const char* d = std::getenv("DISPLAY");\n')
         if check(work):
             failures.append("a system variable (DISPLAY) was reported")

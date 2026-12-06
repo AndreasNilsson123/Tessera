@@ -74,14 +74,14 @@ C) Or no CMake at all: `python cmake/build-recipe.py` prints the exact compiler 
 
 `docs/sdk.md` explains these, the switches that decide what is built, the platform components in `cmake/sources.json`, and what is and
 is not done yet. `docs/porting.md` is for adding a backend of your own: `porting/` holds a template backend and a conformance suite.
-`docs/abi-policy.md` describes the C API and its stability rules. Only `include/tessera/` is public; everything under `src/` is
+`docs/abi-policy.md` describes the C API and its stability rules. Only `modules/context/include/tessera/` is public; everything under `modules/context/src/` is
 private and may change in any release.
 
 ## What is here
 
 ```
-include/tessera/        the public C header (tessera.h) and the export macros
-src/                    the library (listed, file by file, in cmake/sources.json)
+modules/context/include/tessera/   the public C header (tessera.h) and the export macros
+modules/context/src/               the library (listed, file by file, in cmake/sources.json)
 cmake/                  the source manifest, the CMake that reads it, the embed entry point, build-recipe.py
 CMakeLists.txt          builds the library on its own (shared by default) and as a subdirectory
 porting/                a template backend (null_backend/) and the conformance suite (conformance/)
@@ -125,10 +125,10 @@ def materialise(root, ref, into):
 
 
 def header_value(tree, macro):
-    with open(os.path.join(tree, "include", "tessera", "tessera.h"), encoding="utf-8") as f:
+    with open(os.path.join(tree, "modules", "context", "include", "tessera", "tessera.h"), encoding="utf-8") as f:
         m = re.search(r"#define %s (\d+)" % macro, f.read())
     if not m:
-        raise Refusal(f"include/tessera/tessera.h has no {macro}")
+        raise Refusal(f"modules/context/include/tessera/tessera.h has no {macro}")
     return m.group(1)
 
 
@@ -397,7 +397,7 @@ def changes_page(old, new):
         lines.append(f"## {title} ({len(items)})")
         lines.extend(f"* `{p}`" for p in items) if items else lines.append("none")
         lines.append("")
-    if "include/tessera/tessera.h" in changed:
+    if "modules/context/include/tessera/tessera.h" in changed:
         lines.append("The public header changed: read docs/abi-policy.md for what that can mean for your code.")
     lines.append("")
     lines.append("<!-- Maintainers: add by hand what a file list cannot show: new compile-time switches, new system libraries to "
@@ -446,7 +446,7 @@ def self_test():
         def fresh_tree(name):
             dst = os.path.join(tmp, name)
             os.makedirs(dst)
-            for item in ("src", "include", "cmake", "docs", "scripts", "porting", "modules"):
+            for item in ("cmake", "docs", "scripts", "porting", "modules"):
                 shutil.copytree(os.path.join(DEFAULT_ROOT, item), os.path.join(dst, item),
                                 ignore=shutil.ignore_patterns("__pycache__", "compat-samples", "abi"))
             for f in ("LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "CMakeLists.txt"):
@@ -484,7 +484,7 @@ def self_test():
             if hashlib.sha256(zdata[f["path"]]).hexdigest() != f["sha256"]:
                 failures.append(f"{f['path']}: hash in tessera-sdk.json does not match the archive")
         for need in ("README.md", "LICENSE", "NOTICE", "CMakeLists.txt", "cmake/sources.json", "cmake/tessera-embed.cmake",
-                     "include/tessera/tessera.h", "src/core/runtime.cpp", "docs/sdk.md"):
+                     "modules/context/include/tessera/tessera.h", "modules/context/src/core/runtime.cpp", "docs/sdk.md"):
             if need not in expected:
                 failures.append(f"{need} is missing from the archive")
         for n in znames:
@@ -500,7 +500,7 @@ def self_test():
 
         # 3. CRLF in the working tree gives the same archive as LF.
         crlf = fresh_tree("crlf")
-        for dirpath, _d, names in os.walk(os.path.join(crlf, "src")):
+        for dirpath, _d, names in os.walk(os.path.join(crlf, "modules", "context", "src")):
             for n in names:
                 p = os.path.join(dirpath, n)
                 with open(p, "rb") as f:
@@ -524,11 +524,11 @@ def self_test():
             failures.append(f"'{label}' was not refused")
 
         def unlisted(work):
-            with open(os.path.join(work, "src", "core", "stray.cpp"), "w") as f:
+            with open(os.path.join(work, "modules", "context", "src", "core", "stray.cpp"), "w") as f:
                 f.write("// not in the manifest\n")
 
         def binary(work):
-            with open(os.path.join(work, "src", "core", "log.cpp"), "ab") as f:
+            with open(os.path.join(work, "modules", "context", "src", "core", "log.cpp"), "ab") as f:
                 f.write(b"\0\1\2")
 
         def no_licence(work):
@@ -567,7 +567,7 @@ def self_test():
                 snames = {n[len(stop) + 1:]: zf.read(n) for n in zf.namelist()}
             if "modules/math/include/tmath/tmath.h" not in snames or "tessera-sdk.json" not in snames:
                 failures.append(f"the archive for {wanted} lacks the math header or tessera-sdk.json")
-            if has_tessera != ("src/core/runtime.cpp" in snames):
+            if has_tessera != ("modules/context/src/core/runtime.cpp" in snames):
                 failures.append(f"the archive for {wanted}: Tessera's sources are {'missing' if has_tessera else 'present'}")
             generated = b"Generated by scripts/make-sdk.py" in snames.get("CMakeLists.txt", b"")
             if generated == has_tessera:
