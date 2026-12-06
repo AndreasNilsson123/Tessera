@@ -31,8 +31,8 @@ if(Python3_Interpreter_FOUND)
     file(GLOB TESSERA_DIAG_SAMPLES ${PROJECT_SOURCE_DIR}/docs/compat-samples/*.json)
     # The generated block of docs/compat.md must be what the two current stored runs generate (never hand-edited).
     add_test(NAME compat_doc COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/compat-from-diag.py
-             ${PROJECT_SOURCE_DIR}/docs/compat-samples/windows-nvidia-rtx3060-0.16.0.json
-             ${PROJECT_SOURCE_DIR}/docs/compat-samples/wsl2-mesa-d3d12-0.16.0.json
+             ${PROJECT_SOURCE_DIR}/docs/compat-samples/windows-nvidia-rtx3060-0.18.0.json
+             ${PROJECT_SOURCE_DIR}/docs/compat-samples/wsl2-mesa-d3d12-0.18.0.json
              --label "Windows 11, NVIDIA GeForce RTX 3060 Laptop (driver 546.30)"
              --label "WSL2 Ubuntu 22.04, Mesa 23.2 over Direct3D 12 (RTX 3060)"
              --check-doc ${PROJECT_SOURCE_DIR}/docs/compat.md)

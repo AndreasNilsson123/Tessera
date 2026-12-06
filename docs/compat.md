@@ -2,7 +2,12 @@
 
 Only what was actually run is marked as verified. "Not run" means there is no evidence either way, not that it is broken.
 This project has been developed on one machine plus GitHub's hosted runners, so most vendor/OS rows are still empty; filling them
-is the point of this file. Last updated at ABI 0.15.0.
+is the point of this file. Last updated at ABI 0.18.0.
+
+**What 0.18.0 covers** (5 Dec 2026): on the development machine, the GPU tests without the soak (Windows WGL; WSL2 GLX and EGL) and the
+`tessera-diag` runs below, which grant exactly what they granted at 0.16.0; the hosted CI runners and macOS, all green in CI. **Not re-run
+at 0.18.0:** ANGLE and the `software` backend (their tests were skipped), the soak, frame pacing, and the sharing measurements; those
+keep the version they were taken at.
 
 ## Verified
 
@@ -50,10 +55,10 @@ Not covered by a cell: a driver that **grants** a context priority, a device UUI
 GLX server that advertises the extensions: those code paths are tested by unit tests over their decision logic and over fakes
 (`test_core`), not against a real driver.
 
-## Generated from `tessera-diag` (ABI 0.16.0)
+## Generated from `tessera-diag` (ABI 0.18.0)
 
 The tables between the markers are produced by `scripts/compat-from-diag.py` from the stored runs in `docs/compat-samples/`
-(`windows-nvidia-rtx3060-0.16.0.json`, `wsl2-mesa-d3d12-0.16.0.json`) and checked against them by the `compat_doc` test, so what
+(`windows-nvidia-rtx3060-0.18.0.json`, `wsl2-mesa-d3d12-0.18.0.json`) and checked against them by the `compat_doc` test, so what
 they claim for these two machines is what the runs said. Regenerate after a new run with
 `python scripts/compat-from-diag.py <files> --label "<machine>" ... --embed docs/compat.md`. The hand-written tables above stay for
 the machines that have no stored run (the hosted CI runners, macOS).
@@ -64,9 +69,9 @@ the machines that have no stored run (the hosted CI runners, macOS).
 
 | Platform | Backend | GPU / driver | Suites run | Result |
 |---|---|---|---|---|
-| Windows 11, NVIDIA GeForce RTX 3060 Laptop (driver 546.30) | WGL | NVIDIA GeForce RTX 3060 Laptop GPU/PCIe/SSE2, 4.6.0 NVIDIA 546.30 (NVIDIA Corporation) | `tessera-diag` (27 of 28 strict cases granted) | pass (diag 0.16.0, ABI 1) |
-| WSL2 Ubuntu 22.04, Mesa 23.2 over Direct3D 12 (RTX 3060) | GLX | D3D12 (NVIDIA GeForce RTX 3060 Laptop GPU), 4.2 (Compatibility Profile) Mesa 23.2.1-1ubuntu3.1~22.04.4 (Microsoft Corporation) | `tessera-diag` (19 of 28 strict cases granted) | pass (diag 0.16.0, ABI 1) |
-| WSL2 Ubuntu 22.04, Mesa 23.2 over Direct3D 12 (RTX 3060) | EGL | D3D12 (NVIDIA GeForce RTX 3060 Laptop GPU), 4.2 (Compatibility Profile) Mesa 23.2.1-1ubuntu3.1~22.04.4 (Microsoft Corporation) | `tessera-diag` (21 of 28 strict cases granted) | pass (diag 0.16.0, ABI 1) |
+| Windows 11, NVIDIA GeForce RTX 3060 Laptop (driver 546.30) | WGL | NVIDIA GeForce RTX 3060 Laptop GPU/PCIe/SSE2, 4.6.0 NVIDIA 546.30 (NVIDIA Corporation) | `tessera-diag` (27 of 28 strict cases granted) | pass (diag 0.18.0, ABI 1) |
+| WSL2 Ubuntu 22.04, Mesa 23.2 over Direct3D 12 (RTX 3060) | GLX | D3D12 (NVIDIA GeForce RTX 3060 Laptop GPU), 4.2 (Compatibility Profile) Mesa 23.2.1-1ubuntu3.1~22.04.4 (Microsoft Corporation) | `tessera-diag` (19 of 28 strict cases granted) | pass (diag 0.18.0, ABI 1) |
+| WSL2 Ubuntu 22.04, Mesa 23.2 over Direct3D 12 (RTX 3060) | EGL | D3D12 (NVIDIA GeForce RTX 3060 Laptop GPU), 4.2 (Compatibility Profile) Mesa 23.2.1-1ubuntu3.1~22.04.4 (Microsoft Corporation) | `tessera-diag` (21 of 28 strict cases granted) | pass (diag 0.18.0, ABI 1) |
 
 ### Optional features, by driver
 
