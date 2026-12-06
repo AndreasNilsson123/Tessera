@@ -43,6 +43,34 @@
   "tcullGetVersion": {
    "params": "int32_t* major, int32_t* minor, int32_t* patch",
    "return": "#elif defined(_WIN32) #if defined(TCULL_BUILDING) #define TCULL_API __declspec(dllexport) #else #define TCULL_API __declspec(dllimport) #endif #elif defined(__GNUC__) || defined(__clang__) #define TCULL_API __attribute__((visibility(\"default\"))) #else #define TCULL_API #endif #if defined(_WIN32) #define TCULL_CALL __cdecl #else #define TCULL_CALL #endif #ifdef __cplusplus extern \"C\" { #endif typedef int32_t TcullResult; #define TCULL_OK 0 #define TCULL_ERROR_INVALID_ARGUMENT \\ (-1) #define TCULL_ERROR_OUT_OF_MEMORY (-2) #define TCULL_ERROR_UNSUPPORTED \\ (-3) #define TCULL_ERROR_BUFFER_TOO_SMALL \\ (-4) TCULL_API void"
+  },
+  "tcullOcclusionClear": {
+   "params": "TcullOcclusion occ",
+   "return": "TcullResult"
+  },
+  "tcullOcclusionCreate": {
+   "params": "const TcullOcclusionDesc* desc, TcullOcclusion* outOcc",
+   "return": "TcullResult"
+  },
+  "tcullOcclusionDestroy": {
+   "params": "TcullOcclusion occ",
+   "return": "void"
+  },
+  "tcullOcclusionGetDepth": {
+   "params": "TcullOcclusion occ, const float* * outDepth",
+   "return": "TcullResult"
+  },
+  "tcullOcclusionRasterize": {
+   "params": "TcullOcclusion occ, const TcullOccluderDesc* desc",
+   "return": "TcullResult"
+  },
+  "tcullOcclusionRasterizeBoxes": {
+   "params": "TcullOcclusion occ, const tmMat4* viewProj, const tmAabb* boxes, uint32_t count",
+   "return": "TcullResult"
+  },
+  "tcullOcclusionTestBoxes": {
+   "params": "TcullOcclusion occ, const tmMat4* viewProj, const tmAabb* boxes, uint32_t count, uint8_t* inOutResults",
+   "return": "TcullResult"
   }
  },
  "macros": {
@@ -51,6 +79,7 @@
   "TCULL_CULLED_DEPTH1": "0x15u",
   "TCULL_CULLED_DISTANCE": "0x20u",
   "TCULL_CULLED_LEFT": "0x10u",
+  "TCULL_CULLED_OCCLUDED": "0x22u",
   "TCULL_CULLED_RIGHT": "0x11u",
   "TCULL_CULLED_SIZE": "0x21u",
   "TCULL_CULLED_TOP": "0x13u",
@@ -59,6 +88,9 @@
   "TCULL_ERROR_OUT_OF_MEMORY": "(-2)",
   "TCULL_ERROR_UNSUPPORTED": "(-3)",
   "TCULL_FEATURE_BVH": "0x1u",
+  "TCULL_FEATURE_OCCLUSION": "0x2u",
+  "TCULL_OCCLUSION_CLIP_NEG_ONE": "0x2u",
+  "TCULL_OCCLUSION_REVERSE_Z": "0x1u",
   "TCULL_OK": "0",
   "TCULL_TEST_DISTANCE": "0x2u",
   "TCULL_TEST_FRUSTUM": "0x1u",
@@ -240,6 +272,102 @@
     }
    ],
    "size": 64
+  },
+  "TcullOccluderDesc": {
+   "align": 8,
+   "fields": [
+    {
+     "name": "structSize",
+     "offset": 0,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "viewProj",
+     "offset": 8,
+     "size": 8,
+     "type": "const tmMat4*"
+    },
+    {
+     "name": "positions",
+     "offset": 16,
+     "size": 8,
+     "type": "const float*"
+    },
+    {
+     "name": "vertexCount",
+     "offset": 24,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "positionStride",
+     "offset": 28,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "indices",
+     "offset": 32,
+     "size": 8,
+     "type": "const uint32_t*"
+    },
+    {
+     "name": "indexCount",
+     "offset": 40,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "reserved",
+     "offset": 44,
+     "size": 16,
+     "type": "uint8_t[16]"
+    }
+   ],
+   "size": 64
+  },
+  "TcullOcclusionDesc": {
+   "align": 8,
+   "fields": [
+    {
+     "name": "structSize",
+     "offset": 0,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "width",
+     "offset": 4,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "height",
+     "offset": 8,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "flags",
+     "offset": 12,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "allocator",
+     "offset": 16,
+     "size": 8,
+     "type": "const tmAllocator*"
+    },
+    {
+     "name": "reserved",
+     "offset": 24,
+     "size": 16,
+     "type": "uint8_t[16]"
+    }
+   ],
+   "size": 40
   }
  }
 }

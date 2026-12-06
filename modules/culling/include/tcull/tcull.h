@@ -16,6 +16,10 @@
  * tcullBvhDestroy need the BVH to themselves. Input: a NaN in an object's bounds makes the batched calls
  * report it visible (no test can prove it is not); the BVH calls refuse non-finite boxes with
  * TCULL_ERROR_INVALID_ARGUMENT.
+ *
+ * Occlusion (tcullOcclusion*): a depth buffer on the CPU. You draw a few big, solid occluders into it
+ * (triangles or boxes), then ask which of your objects' boxes lie wholly behind them. Conservative: an
+ * object is only called occluded when every pixel its box can touch holds something nearer.
  */
 #ifndef TCULL_H
 #define TCULL_H
@@ -26,7 +30,7 @@
 #include "tmath/tmath.h"
 
 #define TCULL_VERSION_MAJOR 0
-#define TCULL_VERSION_MINOR 1
+#define TCULL_VERSION_MINOR 2
 #define TCULL_VERSION_PATCH 0
 /** Bumped when a layout or a meaning changes. Pre-1.0 a minor version may do so (docs/abi-policy.md). */
 #define TCULL_ABI_VERSION 1
@@ -73,7 +77,8 @@ TCULL_API int32_t TCULL_CALL tcullGetAbiVersion(void);
 
 /** What this build contains. A feature that is left out keeps its entry points and answers
  * TCULL_ERROR_UNSUPPORTED. */
-#define TCULL_FEATURE_BVH 0x1u /**< the bounding volume hierarchy (tcullBvh*) */
+#define TCULL_FEATURE_BVH 0x1u       /**< the bounding volume hierarchy (tcullBvh*) */
+#define TCULL_FEATURE_OCCLUSION 0x2u /**< the software occlusion rasterizer (tcullOcclusion*) */
 typedef struct TcullBuildInfo {
     uint32_t structSize; /**< set to sizeof(TcullBuildInfo) */
     uint32_t abiVersion; /**< TCULL_ABI_VERSION of the library, which may differ from the header's if they
@@ -112,6 +117,8 @@ typedef struct TcullCullDesc {
 #define TCULL_CULLED_DEPTH1 0x15u
 #define TCULL_CULLED_DISTANCE 0x20u
 #define TCULL_CULLED_SIZE 0x21u
+#define TCULL_CULLED_OCCLUDED                                                                                \
+    0x22u /**< wholly behind what tcullOcclusionRasterize* drew (tcullOcclusionTestBoxes) */
 /** Non-zero for a culled result. */
 #define TCULL_IS_CULLED(r) (((r) & 0x30u) != 0u)
 
@@ -171,6 +178,59 @@ TCULL_API TcullResult TCULL_CALL tcullBvhRefit(TcullBvh bvh, const tmAabb* bound
 TCULL_API TcullResult TCULL_CALL tcullBvhCull(TcullBvh bvh, const TcullCullDesc* desc, uint32_t* outIndices,
                                               uint32_t capacity, uint32_t* outCount);
 TCULL_API TcullResult TCULL_CALL tcullBvhGetInfo(TcullBvh bvh, TcullBvhInfo* outInfo);
+
+/* ---- software occlusion ---- */
+typedef struct TcullOcclusionImpl* TcullOcclusion;
+
+/** The projection that built the matrices you pass (tmMat4Perspective flags). */
+#define TCULL_OCCLUSION_REVERSE_Z 0x1u    /**< near maps to depth 1 (TM_PROJ_REVERSE_Z) */
+#define TCULL_OCCLUSION_CLIP_NEG_ONE 0x2u /**< clip depth -1..1 (TM_PROJ_CLIP_NEG_ONE) */
+
+typedef struct TcullOcclusionDesc {
+    uint32_t structSize; /**< set to sizeof(TcullOcclusionDesc) */
+    uint32_t width;      /**< 1..8192; width * height at most 2^24. A few hundred pixels across is enough. */
+    uint32_t height;
+    uint32_t flags; /**< TCULL_OCCLUSION_* ; a bit this build does not know gives TCULL_ERROR_UNSUPPORTED */
+    const tmAllocator* allocator; /**< the buffer's memory comes from this (one block); null means malloc */
+    uint8_t reserved[16];
+} TcullOcclusionDesc;
+
+/** A depth buffer cleared to "nothing drawn". Pixel (0, 0) is the lower left of the view (NDC -1, -1). */
+TCULL_API TcullResult TCULL_CALL tcullOcclusionCreate(const TcullOcclusionDesc* desc, TcullOcclusion* outOcc);
+/** Safe with a null handle. */
+TCULL_API void TCULL_CALL tcullOcclusionDestroy(TcullOcclusion occ);
+/** Forgets everything that was drawn. Call it once per frame before the occluders. */
+TCULL_API TcullResult TCULL_CALL tcullOcclusionClear(TcullOcclusion occ);
+/** The buffer: width * height floats, row by row from the bottom, valid until the next call that draws or
+ * clears. 0 is the nearest and 1 the farthest depth whatever the flags (with TCULL_OCCLUSION_REVERSE_Z the
+ * value is 1 minus the clip depth); 1 where nothing was drawn. For debugging and tests. */
+TCULL_API TcullResult TCULL_CALL tcullOcclusionGetDepth(TcullOcclusion occ, const float** outDepth);
+
+typedef struct TcullOccluderDesc {
+    uint32_t structSize;    /**< set to sizeof(TcullOccluderDesc) */
+    const tmMat4* viewProj; /**< required: world to clip space, as for tmFrustumFromMatrix */
+    const float* positions; /**< vertexCount x 3 floats, `positionStride` bytes apart */
+    uint32_t vertexCount;
+    uint32_t positionStride; /**< in bytes; 0 means 12 (tightly packed) */
+    const uint32_t* indices; /**< 3 per triangle; null means 0, 1, 2, 3, 4, 5, ... */
+    uint32_t indexCount;     /**< a multiple of 3; with null indices, vertexCount is used instead */
+    uint8_t reserved[16];
+} TcullOccluderDesc;
+
+/** Draws triangles into the buffer, both faces, keeping the nearest depth. Triangles are clipped against the
+ * near plane. They must be solid and inside the real geometry: whatever they cover hides what is behind it.
+ * A bad index is TCULL_ERROR_INVALID_ARGUMENT and nothing is drawn. */
+TCULL_API TcullResult TCULL_CALL tcullOcclusionRasterize(TcullOcclusion occ, const TcullOccluderDesc* desc);
+/** Draws each box as a solid (its 12 triangles). */
+TCULL_API TcullResult TCULL_CALL tcullOcclusionRasterizeBoxes(TcullOcclusion occ, const tmMat4* viewProj,
+                                                              const tmAabb* boxes, uint32_t count);
+/** For each box that `inOutResults` does not already mark as culled (what tcullCullBoxes or tcullBvhCull
+ * wrote; use TCULL_VISIBLE_PARTIAL for "not tested"), writes TCULL_CULLED_OCCLUDED when the buffer holds
+ * something nearer over the whole of its screen rectangle. A box that reaches the near plane, or lies off the
+ * screen, is left as it was. Read-only on the buffer: free-threaded. */
+TCULL_API TcullResult TCULL_CALL tcullOcclusionTestBoxes(TcullOcclusion occ, const tmMat4* viewProj,
+                                                         const tmAabb* boxes, uint32_t count,
+                                                         uint8_t* inOutResults);
 
 #ifdef __cplusplus
 } /* extern "C" */

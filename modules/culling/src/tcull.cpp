@@ -13,6 +13,9 @@
 #ifndef TCULL_WITH_BVH
 #define TCULL_WITH_BVH 1
 #endif
+#ifndef TCULL_WITH_OCCLUSION
+#define TCULL_WITH_OCCLUSION 1
+#endif
 
 namespace tessera::cull {
 namespace {
@@ -139,9 +142,23 @@ TcullResult cullBatch(const TcullCullDesc* desc, const Item* items, uint32_t cou
     return TCULL_OK;
 }
 
-#if TCULL_WITH_BVH
 constexpr uint32_t kMaxItems =
     0x3FFFFFFFu; // keeps every size computation inside 64 bits and every index inside 30
+
+[[maybe_unused]] void* mallocAlloc(void*, size_t size, size_t) {
+    return std::malloc(size);
+}
+[[maybe_unused]] void mallocFree(void*, void* p, size_t) {
+    std::free(p);
+}
+
+[[maybe_unused]] bool validBox(const tmAabb& b) {
+    return std::isfinite(b.min.x) && std::isfinite(b.min.y) && std::isfinite(b.min.z) &&
+           std::isfinite(b.max.x) && std::isfinite(b.max.y) && std::isfinite(b.max.z) && b.min.x <= b.max.x &&
+           b.min.y <= b.max.y && b.min.z <= b.max.z;
+}
+
+#if TCULL_WITH_BVH
 
 // A node covers the items order[start, end). A leaf has right == 0 (the root is never a right child); an
 // internal node's left child is the next node and its right child is `right`: the tree is stored in
@@ -160,19 +177,6 @@ struct Block { // the header of the one memory block a BVH lives in
         order; // the items, grouped by leaf: order[k] is the caller's index of the k-th item in tree order
     tmAabb* boxes; // boxes[k] is the box of order[k]
 };
-
-void* mallocAlloc(void*, size_t size, size_t) {
-    return std::malloc(size);
-}
-void mallocFree(void*, void* p, size_t) {
-    std::free(p);
-}
-
-bool validBox(const tmAabb& b) {
-    return std::isfinite(b.min.x) && std::isfinite(b.min.y) && std::isfinite(b.min.z) &&
-           std::isfinite(b.max.x) && std::isfinite(b.max.y) && std::isfinite(b.max.z) && b.min.x <= b.max.x &&
-           b.min.y <= b.max.y && b.min.z <= b.max.z;
-}
 
 tmAabb nodeBox(const Node& n) {
     tmAabb b;
@@ -248,6 +252,138 @@ TcullResult readBounds(const tmAabb* bounds, uint32_t count) {
 }
 #endif // TCULL_WITH_BVH
 
+#if TCULL_WITH_OCCLUSION
+constexpr uint32_t kOccFlags = TCULL_OCCLUSION_REVERSE_Z | TCULL_OCCLUSION_CLIP_NEG_ONE;
+constexpr uint32_t kOccMaxSide = 8192, kOccMaxPixels = 1u << 24;
+constexpr double kMinW = 1e-7; // a vertex nearer the eye's plane than this is clipped away
+
+struct OccHeader { // the header of the one memory block a depth buffer lives in
+    tmAllocator alloc;
+    size_t size;
+    uint32_t width, height, flags;
+    float* depth; // width * height, 0 nearest .. 1 farthest, row 0 at the bottom
+};
+
+struct Clip {
+    double x, y, z, w;
+};
+
+Clip toClip(const tmMat4& m, double x, double y, double z) {
+    const float* a = m.m;
+    return {a[0] * x + a[4] * y + a[8] * z + a[12], a[1] * x + a[5] * y + a[9] * z + a[13],
+            a[2] * x + a[6] * y + a[10] * z + a[14], a[3] * x + a[7] * y + a[11] * z + a[15]};
+}
+
+// Signed distance from the near plane (>= 0 is in front of it), in the projection the flags describe.
+double nearDistance(uint32_t flags, const Clip& c) {
+    if (flags & TCULL_OCCLUSION_REVERSE_Z)
+        return c.w - c.z;
+    return (flags & TCULL_OCCLUSION_CLIP_NEG_ONE) ? c.z + c.w : c.z;
+}
+
+// The depth the buffer stores: 0 nearest, 1 farthest, whatever the projection.
+double bufferDepth(uint32_t flags, const Clip& c) {
+    double d = c.z / c.w;
+    if (flags & TCULL_OCCLUSION_CLIP_NEG_ONE)
+        d = d * 0.5 + 0.5;
+    if (flags & TCULL_OCCLUSION_REVERSE_Z)
+        d = 1.0 - d;
+    return d;
+}
+
+struct Screen {
+    double x, y, d;
+};
+
+Screen toScreen(const OccHeader& h, const Clip& c) {
+    return {(c.x / c.w * 0.5 + 0.5) * h.width, (c.y / c.w * 0.5 + 0.5) * h.height, bufferDepth(h.flags, c)};
+}
+
+// Keeps the part of a convex polygon where dist(v) >= 0 (Sutherland-Hodgman). `in` holds n <= 5 vertices.
+template <class Dist> int clipPolygon(const Clip* in, int n, Clip* out, Dist dist) {
+    int m = 0;
+    for (int i = 0; i < n; ++i) {
+        const Clip &a = in[i], &b = in[(i + 1) % n];
+        const double da = dist(a), db = dist(b);
+        if (da >= 0)
+            out[m++] = a;
+        if ((da >= 0) != (db >= 0)) {
+            const double t = da / (da - db);
+            out[m++] = {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t,
+                        a.w + (b.w - a.w) * t};
+        }
+    }
+    return m;
+}
+
+// Both faces, no fill rule: a pixel whose centre is inside or on the triangle takes the nearer depth, so a
+// pixel on a shared edge is simply written twice. shortcut: double precision per pixel and no tiles or SIMD;
+// upgrade when the rasterizer shows up in a profile.
+void drawTriangle(OccHeader& h, const Screen& a, const Screen& b, const Screen& c) {
+    double area = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
+    if (!(area != 0.0) || !std::isfinite(area))
+        return;
+    const double sign = area < 0 ? -1.0 : 1.0;
+    area *= sign;
+    const double W = h.width, H = h.height;
+    const double fx0 = std::ceil(std::min({a.x, b.x, c.x}) - 0.5),
+                 fx1 = std::floor(std::max({a.x, b.x, c.x}) - 0.5);
+    const double fy0 = std::ceil(std::min({a.y, b.y, c.y}) - 0.5),
+                 fy1 = std::floor(std::max({a.y, b.y, c.y}) - 0.5);
+    if (!(fx1 >= 0 && fy1 >= 0 && fx0 <= W - 1 && fy0 <= H - 1))
+        return; // also false for NaN
+    const int x0 = static_cast<int>(std::max(fx0, 0.0)), x1 = static_cast<int>(std::min(fx1, W - 1));
+    const int y0 = static_cast<int>(std::max(fy0, 0.0)), y1 = static_cast<int>(std::min(fy1, H - 1));
+    for (int y = y0; y <= y1; ++y) {
+        float* row = h.depth + static_cast<size_t>(y) * h.width;
+        const double py = y + 0.5;
+        for (int x = x0; x <= x1; ++x) {
+            const double px = x + 0.5;
+            const double w0 = sign * ((c.x - b.x) * (py - b.y) - (c.y - b.y) * (px - b.x));
+            const double w1 = sign * ((a.x - c.x) * (py - c.y) - (a.y - c.y) * (px - c.x));
+            const double w2 = sign * ((b.x - a.x) * (py - a.y) - (b.y - a.y) * (px - a.x));
+            if (w0 < 0 || w1 < 0 || w2 < 0)
+                continue;
+            double d = (w0 * a.d + w1 * b.d + w2 * c.d) / area;
+            d = d < 0 ? 0 : (d > 1 ? 1 : d);
+            if (d < row[x])
+                row[x] = static_cast<float>(d);
+        }
+    }
+}
+
+void drawClipTriangle(OccHeader& h, const Clip& a, const Clip& b, const Clip& c) {
+    const Clip tri[3] = {a, b, c};
+    Clip p[5], q[5];
+    const uint32_t flags = h.flags;
+    int n = clipPolygon(tri, 3, p, [&](const Clip& v) { return nearDistance(flags, v); });
+    if (n < 3)
+        return;
+    n = clipPolygon(p, n, q, [](const Clip& v) { return v.w - kMinW; });
+    if (n < 3)
+        return;
+    Screen s[5];
+    for (int i = 0; i < n; ++i)
+        s[i] = toScreen(h, q[i]);
+    for (int i = 1; i + 1 < n; ++i)
+        drawTriangle(h, s[0], s[i], s[i + 1]);
+}
+
+bool finiteMatrix(const tmMat4& m) {
+    for (float v : m.m)
+        if (!std::isfinite(v))
+            return false;
+    return true;
+}
+
+// The 8 corners of a box: bit 0 of the index picks x, bit 1 y, bit 2 z. The 12 triangles of its 6 faces.
+tmVec3 corner(const tmAabb& b, int i) {
+    return tmV3((i & 1) ? b.max.x : b.min.x, (i & 2) ? b.max.y : b.min.y, (i & 4) ? b.max.z : b.min.z);
+}
+constexpr int kBoxTris[12][3] = {{0, 1, 3}, {0, 3, 2}, {4, 6, 7}, {4, 7, 5}, {0, 4, 5}, {0, 5, 1},
+                                 {2, 3, 7}, {2, 7, 6}, {0, 2, 6}, {0, 6, 4}, {1, 5, 7}, {1, 7, 3}};
+#endif // TCULL_WITH_OCCLUSION
+
 } // namespace
 } // namespace tessera::cull
 
@@ -256,6 +392,12 @@ using namespace tessera::cull;
 struct TcullBvhImpl {
 #if TCULL_WITH_BVH
     Block block;
+#endif
+};
+
+struct TcullOcclusionImpl {
+#if TCULL_WITH_OCCLUSION
+    OccHeader h;
 #endif
 };
 
@@ -280,7 +422,8 @@ TcullResult TCULL_CALL tcullGetBuildInfo(TcullBuildInfo* outInfo) {
     TcullBuildInfo info{};
     info.structSize = static_cast<uint32_t>(sizeof(info));
     info.abiVersion = TCULL_ABI_VERSION;
-    info.features = TCULL_WITH_BVH ? TCULL_FEATURE_BVH : 0u;
+    info.features =
+        (TCULL_WITH_BVH ? TCULL_FEATURE_BVH : 0u) | (TCULL_WITH_OCCLUSION ? TCULL_FEATURE_OCCLUSION : 0u);
     std::memcpy(outInfo, &info, std::min<size_t>(outInfo->structSize, sizeof(info)));
     return TCULL_OK;
 }
@@ -498,5 +641,191 @@ TcullResult TCULL_CALL tcullBvhGetInfo(TcullBvh, TcullBvhInfo*) {
 }
 
 #endif // TCULL_WITH_BVH
+
+#if TCULL_WITH_OCCLUSION
+
+TcullResult TCULL_CALL tcullOcclusionCreate(const TcullOcclusionDesc* desc, TcullOcclusion* outOcc) {
+    if (outOcc == nullptr)
+        return TCULL_ERROR_INVALID_ARGUMENT;
+    *outOcc = nullptr;
+    TcullOcclusionDesc d;
+    if (!readStruct(desc, d))
+        return TCULL_ERROR_INVALID_ARGUMENT;
+    if ((d.flags & ~kOccFlags) != 0)
+        return TCULL_ERROR_UNSUPPORTED;
+    if (d.width == 0 || d.height == 0 || d.width > kOccMaxSide || d.height > kOccMaxSide ||
+        static_cast<uint64_t>(d.width) * d.height > kOccMaxPixels)
+        return TCULL_ERROR_INVALID_ARGUMENT;
+    tmAllocator alloc = {mallocAlloc, mallocFree, nullptr};
+    if (d.allocator != nullptr) {
+        alloc = *d.allocator;
+        if (alloc.alloc == nullptr || alloc.free == nullptr)
+            return TCULL_ERROR_INVALID_ARGUMENT;
+    }
+    const size_t head = (sizeof(TcullOcclusionImpl) + 15) & ~size_t{15};
+    const size_t total =
+        head + static_cast<size_t>(d.width) * d.height * sizeof(float); // at most 64 MiB + header
+    void* mem = alloc.alloc(alloc.user, total, 16);
+    if (mem == nullptr)
+        return TCULL_ERROR_OUT_OF_MEMORY;
+    if (reinterpret_cast<uintptr_t>(mem) % alignof(TcullOcclusionImpl) != 0) {
+        alloc.free(alloc.user, mem, total);
+        return TCULL_ERROR_INVALID_ARGUMENT; // an allocator that ignores the alignment it was asked for
+    }
+    auto* impl = static_cast<TcullOcclusionImpl*>(mem);
+    impl->h = OccHeader{alloc,    total,   d.width,
+                        d.height, d.flags, reinterpret_cast<float*>(static_cast<unsigned char*>(mem) + head)};
+    std::fill_n(impl->h.depth, static_cast<size_t>(d.width) * d.height, 1.0f);
+    *outOcc = impl;
+    return TCULL_OK;
+}
+
+void TCULL_CALL tcullOcclusionDestroy(TcullOcclusion occ) {
+    if (occ == nullptr)
+        return;
+    const tmAllocator alloc = occ->h.alloc;
+    const size_t size = occ->h.size;
+    alloc.free(alloc.user, occ, size);
+}
+
+TcullResult TCULL_CALL tcullOcclusionClear(TcullOcclusion occ) {
+    if (occ == nullptr)
+        return TCULL_ERROR_INVALID_ARGUMENT;
+    std::fill_n(occ->h.depth, static_cast<size_t>(occ->h.width) * occ->h.height, 1.0f);
+    return TCULL_OK;
+}
+
+TcullResult TCULL_CALL tcullOcclusionGetDepth(TcullOcclusion occ, const float** outDepth) {
+    if (occ == nullptr || outDepth == nullptr)
+        return TCULL_ERROR_INVALID_ARGUMENT;
+    *outDepth = occ->h.depth;
+    return TCULL_OK;
+}
+
+TcullResult TCULL_CALL tcullOcclusionRasterize(TcullOcclusion occ, const TcullOccluderDesc* desc) {
+    TcullOccluderDesc d;
+    if (occ == nullptr || !readStruct(desc, d) || d.viewProj == nullptr || !finiteMatrix(*d.viewProj))
+        return TCULL_ERROR_INVALID_ARGUMENT;
+    const uint32_t stride = d.positionStride == 0 ? 12u : d.positionStride;
+    const uint32_t indexCount = d.indices != nullptr ? d.indexCount : d.vertexCount - d.vertexCount % 3;
+    if (stride < 12 || stride % 4 != 0 || d.vertexCount > kMaxItems || indexCount > kMaxItems ||
+        indexCount % 3 != 0 || (d.vertexCount > 0 && d.positions == nullptr) ||
+        (indexCount > 0 && d.indices == nullptr && d.vertexCount < indexCount))
+        return TCULL_ERROR_INVALID_ARGUMENT;
+    if (d.indices != nullptr)
+        for (uint32_t i = 0; i < indexCount; ++i)
+            if (d.indices[i] >= d.vertexCount)
+                return TCULL_ERROR_INVALID_ARGUMENT; // checked before anything is drawn
+    const auto* base = reinterpret_cast<const unsigned char*>(d.positions);
+    auto vertex = [&](uint32_t i) {
+        float p[3];
+        std::memcpy(p, base + static_cast<size_t>(i) * stride, sizeof(p));
+        return toClip(*d.viewProj, p[0], p[1], p[2]);
+    };
+    for (uint32_t t = 0; t < indexCount; t += 3) {
+        const uint32_t i0 = d.indices ? d.indices[t] : t, i1 = d.indices ? d.indices[t + 1] : t + 1,
+                       i2 = d.indices ? d.indices[t + 2] : t + 2;
+        const Clip a = vertex(i0), b = vertex(i1), c = vertex(i2);
+        if (std::isfinite(a.x + a.y + a.z + a.w + b.x + b.y + b.z + b.w + c.x + c.y + c.z + c.w))
+            drawClipTriangle(occ->h, a, b, c); // a triangle with a NaN or infinite vertex is skipped
+    }
+    return TCULL_OK;
+}
+
+TcullResult TCULL_CALL tcullOcclusionRasterizeBoxes(TcullOcclusion occ, const tmMat4* viewProj,
+                                                    const tmAabb* boxes, uint32_t count) {
+    if (occ == nullptr || viewProj == nullptr || !finiteMatrix(*viewProj) || count > kMaxItems ||
+        (count > 0 && boxes == nullptr))
+        return TCULL_ERROR_INVALID_ARGUMENT;
+    for (uint32_t i = 0; i < count; ++i)
+        if (!validBox(boxes[i]))
+            return TCULL_ERROR_INVALID_ARGUMENT;
+    for (uint32_t i = 0; i < count; ++i) {
+        Clip c[8];
+        for (int k = 0; k < 8; ++k) {
+            const tmVec3 p = corner(boxes[i], k);
+            c[k] = toClip(*viewProj, p.x, p.y, p.z);
+        }
+        for (const auto& t : kBoxTris)
+            drawClipTriangle(occ->h, c[t[0]], c[t[1]], c[t[2]]);
+    }
+    return TCULL_OK;
+}
+
+TcullResult TCULL_CALL tcullOcclusionTestBoxes(TcullOcclusion occ, const tmMat4* viewProj,
+                                               const tmAabb* boxes, uint32_t count, uint8_t* inOutResults) {
+    if (occ == nullptr || viewProj == nullptr || !finiteMatrix(*viewProj) || count > kMaxItems ||
+        (count > 0 && (boxes == nullptr || inOutResults == nullptr)))
+        return TCULL_ERROR_INVALID_ARGUMENT;
+    const OccHeader& h = occ->h;
+    for (uint32_t i = 0; i < count; ++i) {
+        if (TCULL_IS_CULLED(inOutResults[i]))
+            continue;
+        const tmAabb& b = boxes[i];
+        if (!validBox(b))
+            continue; // a NaN box: no test can prove it hidden
+        double minX = 1e300, maxX = -1e300, minY = 1e300, maxY = -1e300, minD = 1e300;
+        bool testable = true;
+        for (int k = 0; k < 8 && testable; ++k) {
+            const tmVec3 p = corner(b, k);
+            const Clip c = toClip(*viewProj, p.x, p.y, p.z);
+            if (!(nearDistance(h.flags, c) > 0.0 && c.w > kMinW)) {
+                testable = false; // reaches the near plane (or is behind the eye): the rectangle is unbounded
+                break;
+            }
+            const Screen s = toScreen(h, c);
+            minX = std::min(minX, s.x), maxX = std::max(maxX, s.x);
+            minY = std::min(minY, s.y), maxY = std::max(maxY, s.y);
+            minD = std::min(minD, s.d);
+        }
+        if (!testable || !(minX < h.width && maxX >= 0 && minY < h.height && maxY >= 0))
+            continue; // also false for NaN: off the screen is the frustum test's business
+        const int x0 = static_cast<int>(std::max(std::floor(minX), 0.0));
+        const int x1 = static_cast<int>(std::min(std::floor(maxX), h.width - 1.0));
+        const int y0 = static_cast<int>(std::max(std::floor(minY), 0.0));
+        const int y1 = static_cast<int>(std::min(std::floor(maxY), h.height - 1.0));
+        bool hidden = true;
+        for (int y = y0; y <= y1 && hidden; ++y) {
+            const float* row = h.depth + static_cast<size_t>(y) * h.width;
+            for (int x = x0; x <= x1; ++x)
+                if (!(static_cast<double>(row[x]) < minD)) {
+                    hidden = false;
+                    break;
+                }
+        }
+        if (hidden)
+            inOutResults[i] = TCULL_CULLED_OCCLUDED;
+    }
+    return TCULL_OK;
+}
+
+#else // TCULL_WITH_OCCLUSION
+
+TcullResult TCULL_CALL tcullOcclusionCreate(const TcullOcclusionDesc*, TcullOcclusion* outOcc) {
+    if (outOcc != nullptr)
+        *outOcc = nullptr;
+    return TCULL_ERROR_UNSUPPORTED;
+}
+void TCULL_CALL tcullOcclusionDestroy(TcullOcclusion) {}
+TcullResult TCULL_CALL tcullOcclusionClear(TcullOcclusion) {
+    return TCULL_ERROR_UNSUPPORTED;
+}
+TcullResult TCULL_CALL tcullOcclusionGetDepth(TcullOcclusion, const float** outDepth) {
+    if (outDepth != nullptr)
+        *outDepth = nullptr;
+    return TCULL_ERROR_UNSUPPORTED;
+}
+TcullResult TCULL_CALL tcullOcclusionRasterize(TcullOcclusion, const TcullOccluderDesc*) {
+    return TCULL_ERROR_UNSUPPORTED;
+}
+TcullResult TCULL_CALL tcullOcclusionRasterizeBoxes(TcullOcclusion, const tmMat4*, const tmAabb*, uint32_t) {
+    return TCULL_ERROR_UNSUPPORTED;
+}
+TcullResult TCULL_CALL tcullOcclusionTestBoxes(TcullOcclusion, const tmMat4*, const tmAabb*, uint32_t,
+                                               uint8_t*) {
+    return TCULL_ERROR_UNSUPPORTED;
+}
+
+#endif // TCULL_WITH_OCCLUSION
 
 } // extern "C"

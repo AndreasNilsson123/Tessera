@@ -1,6 +1,8 @@
 # nanoseconds per object, Release build; written by `tcull_bench --record` (see docs/culling.md)
-boxes_frustum 30.495
-bvh_build 1137.79
-bvh_cull_frustum 9.948
-bvh_refit 55.074
-spheres_frustum 18.403
+boxes_frustum 39.453
+bvh_build 1032.09
+bvh_cull_frustum 6.78
+bvh_refit 45.785
+occlusion_rasterize_box 16815
+occlusion_test_boxes 180.792
+spheres_frustum 17.36

@@ -4,6 +4,7 @@
 // build, compares them with the recorded baseline (bench/baseline.txt): a result more than three times slower
 // is reported as REGRESSION, but the program always exits 0, because timings on a shared machine are noisy.
 // `tcull_bench --record` writes the baseline for this machine.
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -78,6 +79,29 @@ int main(int argc, char** argv) {
     r["bvh_refit"] = nsPerObject(n, [&] { tcullBvhRefit(bvh, boxes.data(), n); });
     r["bvh_cull_frustum"] = nsPerObject(n, [&] { tcullBvhCull(bvh, &d, idx.data(), n, &visible); });
     tcullBvhDestroy(bvh);
+
+    // Occlusion: a 320 x 180 buffer, 20 large boxes as occluders (the rasterizer's cost is per occluder, not
+    // per object), then every box tested against it.
+    TcullOcclusionDesc od{};
+    od.structSize = sizeof(od);
+    od.width = 320;
+    od.height = 180;
+    TcullOcclusion occ = nullptr;
+    tcullOcclusionCreate(&od, &occ);
+    std::vector<tmAabb> occluders(20);
+    for (auto& o : occluders) {
+        o.min = tmV3(frand(-60, 40), frand(-40, 30), frand(-60, 60));
+        o.max = tmV3Add(o.min, tmV3(frand(20, 40), frand(20, 40), frand(20, 40)));
+    }
+    r["occlusion_rasterize_box"] = nsPerObject(20, [&] {
+        tcullOcclusionClear(occ);
+        tcullOcclusionRasterizeBoxes(occ, &vp, occluders.data(), 20);
+    });
+    r["occlusion_test_boxes"] = nsPerObject(n, [&] {
+        std::fill(out.begin(), out.end(), static_cast<uint8_t>(TCULL_VISIBLE_PARTIAL));
+        tcullOcclusionTestBoxes(occ, &vp, boxes.data(), n, out.data());
+    });
+    tcullOcclusionDestroy(occ);
 
     std::map<std::string, double> base;
     {

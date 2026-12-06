@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "name": "culling",
-  "summary": "tcull: frustum, distance and size culling in batches, and a bounding volume hierarchy (CPU, C API)",
+  "summary": "tcull: frustum, distance and size culling in batches, a bounding volume hierarchy and software occlusion (CPU, C API)",
   "layer": 2,
   "cpu_only": true,
   "depends": [
@@ -16,6 +16,8 @@
     "modules/culling/src/tcull.cpp",
     "modules/culling/tests/test_culling.cpp",
     "modules/culling/tests/test_culling_nobvh.cpp",
+    "modules/culling/tests/test_culling_noocc.cpp",
+    "modules/culling/tests/test_occlusion.cpp",
     "modules/culling/bench/bench_culling.cpp",
     "modules/culling/bench/baseline.txt"
   ],

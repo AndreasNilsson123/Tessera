@@ -22,7 +22,7 @@ import zipfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 # the ctest names each module's tests register; a module with no entry carries no tests of its own
-TESTS = {"math": ["math_c", "math_cpp"], "culling": ["culling", "culling_nobvh"]}
+TESTS = {"math": ["math_c", "math_cpp"], "culling": ["culling", "culling_nobvh", "culling_noocc", "culling_occlusion"]}
 
 
 def run(cmd, cwd, label):
