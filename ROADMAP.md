@@ -672,6 +672,12 @@ Suggested order: 1, 2, 4, 5 now (no outside decisions); 6 in parallel with the o
 
 ---
 
+## Phase 14 — Engine building blocks (draft)
+
+Beyond the context library: math, culling, draw and post-processing modules that can be exported as a subset. Draft plan, decisions and open questions in [docs/engine-plan.md](docs/engine-plan.md). Not started; does not gate 1.0 of Tessera.
+
+---
+
 ## Coexistence checklist (applies to every change)
 
 - [ ] Does it change anything process-global (DPI awareness, error handlers, signal handlers, locale, env vars, working directory, COM init, `timeBeginPeriod`, AppKit app state)? → Don't, or scope and restore.
