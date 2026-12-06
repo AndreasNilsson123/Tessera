@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "name": "context",
+  "layer": 3,
+  "cpu_only": false,
+  "depends": [],
+  "sources": "cmake/sources.json",
+  "extra": [
+    "LICENSE",
+    "NOTICE",
+    "THIRD_PARTY_NOTICES.md",
+    "CMakeLists.txt",
+    "cmake/sources.json",
+    "cmake/TesseraSources.cmake",
+    "cmake/TesseraOptions.cmake",
+    "cmake/TesseraConfig.cmake.in",
+    "cmake/tessera-embed.cmake",
+    "cmake/build-recipe.py",
+    "docs/sdk.md",
+    "docs/porting.md",
+    "porting/null_backend/null_backend.hpp",
+    "porting/null_backend/null_backend.cpp",
+    "porting/conformance/tessera_conformance.c",
+    "bindings/java/src/jni/tessera_jni.cpp",
+    "docs/abi-policy.md",
+    "docs/environment.md",
+    "docs/quirks.md",
+    "docs/adr/0015-loader-policy-and-software-backend.md",
+    "docs/adr/0021-build-configuration-and-build-info.md",
+    "docs/adr/0022-features-loader-defaults-symbol-prefix.md",
+    "docs/adr/0023-recipe-contract-ports.md"
+  ]
+}

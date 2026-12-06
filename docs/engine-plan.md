@@ -48,7 +48,7 @@ The owner picked all four blocks for the first round; splitting them into three 
 
 ## Enforcement (proposed)
 
-- Each module declares its dependencies in one place (`modules/<name>/module.cmake`: name, version, depends, cpu-only flag).
+- Each module declares its dependencies in one place (`modules/<name>/module.json`: name, layer, depends, cpu-only flag, source manifest, extra files; JSON, like `cmake/sources.json`, so Python and CMake both read it).
 - A CI check fails when a `cpu-only` module includes a GL/Tessera header or links anything outside its declared dependencies.
 - The SDK export reads the same declarations: asking for `culling` pulls in `math` and nothing else.
 - Every module is built and tested alone from an empty directory (as `sdk-smoke.py` does for Tessera today).
@@ -174,7 +174,7 @@ something that is missing? Tessera answers in three tiers, and the engine module
 
 ## Export mechanics
 
-- A module list file (`modules/<name>/module.cmake`) is the single source of truth: sources, public headers, dependencies,
+- A module list file (`modules/<name>/module.json`) is the single source of truth: sources, public headers, dependencies,
   cpu-only flag, features, version.
 - `make-sdk.py --modules culling,context` resolves dependencies (here `math` is added), checks the result against the layer
   rules, and builds an archive containing only those modules' sources, headers, CMake files, licences, SBOM entries and tests.
@@ -189,7 +189,7 @@ something that is missing? Tessera answers in three tiers, and the engine module
 
 | Milestone | Contents | Done when |
 |---|---|---|
-| E0 | `modules/` layout, `module.cmake`, dependency check, export tool with only Tessera in it | exporting `context` alone reproduces today's SDK |
+| E0 | `modules/` layout, `module.json`, dependency check, export tool with only Tessera in it | exporting `context` alone reproduces today's SDK (verified: same bytes as before the change; `modules_check`, `modules_check_selftest`) |
 | E1 | math | all listed operations tested against references; exports alone; ABI baseline recorded |
 | E2 | culling (frustum, batched, hierarchy, distance) | agrees with the scalar reference under random input; exports with math only; benchmark baseline |
 | E3 | culling: software occlusion | tested against a brute-force reference; feature switch keeps the entry point |

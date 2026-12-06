@@ -17,6 +17,9 @@ if(Python3_Interpreter_FOUND)
     endif()
     add_test(NAME sources_check COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/check-sources.py)
     add_test(NAME sources_check_selftest COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/check-sources.py --self-test)
+    # modules/*/module.json: the building blocks, their layers and dependencies (docs/engine-plan.md).
+    add_test(NAME modules_check COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/check-modules.py)
+    add_test(NAME modules_check_selftest COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/check-modules.py --self-test)
     # The source SDK generator: byte-identical rebuilds, contents and hashes, LF-normalised, refuses unlisted/binary/missing files.
     add_test(NAME sdk_make_selftest COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/make-sdk.py --self-test)
     # Every TESSERA_* environment variable is read through one function, so TESSERA_NO_ENV can switch them all off.

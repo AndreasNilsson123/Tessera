@@ -13,8 +13,8 @@ Writes, into DIR (default build/sdk):
   tessera-<v>-sdk-src.sha256                checksums of the three files above
   tessera-<v>-sdk-changes.md                with --previous: what changed for someone who vendors the source
 
-What goes in: exactly the files of cmake/sources.json (public headers, compile units, private headers) plus the fixed list EXTRA
-below, plus README.md and tessera-sdk.json (generated). Nothing else can get in: the tree must pass scripts/check-sources.py, every
+What goes in: exactly the files of cmake/sources.json (public headers, compile units, private headers) plus the "extra" list of
+modules/context/module.json, plus README.md and tessera-sdk.json (generated). Nothing else can get in: the tree must pass scripts/check-sources.py, every
 file must be text, and the generator refuses otherwise.
 
 Reproducible: files are read with LF line endings, sorted, stamped with one time (SOURCE_DATE_EPOCH, else the commit time) and
@@ -41,33 +41,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_ROOT = os.path.dirname(HERE)
 ZIP_MIN_EPOCH = 315532800  # 1980-01-01, the earliest time a zip can hold
 
-# Files outside cmake/sources.json that a source user needs: the licence, the build entry points and the two pages that explain
-# the rest. The root CMakeLists.txt is the real one (it builds the shared library, installs, and works as a subdirectory).
-EXTRA = [
-    "LICENSE",
-    "NOTICE",
-    "THIRD_PARTY_NOTICES.md",
-    "CMakeLists.txt",
-    "cmake/sources.json",
-    "cmake/TesseraSources.cmake",
-    "cmake/TesseraOptions.cmake",
-    "cmake/TesseraConfig.cmake.in",
-    "cmake/tessera-embed.cmake",
-    "cmake/build-recipe.py",
-    "docs/sdk.md",
-    "docs/porting.md",
-    "porting/null_backend/null_backend.hpp",
-    "porting/null_backend/null_backend.cpp",
-    "porting/conformance/tessera_conformance.c",
-    "bindings/java/src/jni/tessera_jni.cpp",  # the optional JNI glue (docs/sdk.md, "Java")
-    "docs/abi-policy.md",
-    "docs/environment.md",
-    "docs/quirks.md",
-    "docs/adr/0015-loader-policy-and-software-backend.md",
-    "docs/adr/0021-build-configuration-and-build-info.md",
-    "docs/adr/0022-features-loader-defaults-symbol-prefix.md",
-    "docs/adr/0023-recipe-contract-ports.md",
-]
+# The files outside cmake/sources.json that a source user needs (the licence, the build entry points, the pages that explain the
+# rest) are the "extra" list of modules/context/module.json, together with the module's dependencies and layer
+# (scripts/check-modules.py). The root CMakeLists.txt is the real one (it builds the shared library, installs, and works as a
+# subdirectory).
 
 README = """# Tessera {version} - source SDK
 
@@ -199,14 +176,26 @@ def read_text_file(tree, path):
     return data.replace(b"\r\n", b"\n")
 
 
-def select_files(tree):
+def select_files(tree, modules=("context",)):
     """(manifest, sorted list of repository paths that go into the archive)."""
+    mchecker = load_module(os.path.join(tree, "scripts", "check-modules.py"), "tessera_check_modules")
+    problems = mchecker.check(tree)
+    if problems:
+        raise Refusal("modules/ does not pass scripts/check-modules.py:\n  " + "\n  ".join(problems[:10]))
+    mods = mchecker.load(tree)
+    try:
+        wanted = mchecker.resolve(mods, modules)
+    except KeyError as e:
+        raise Refusal(f"unknown module {e}; known: {', '.join(sorted(mods))}")
+    # shortcut: one module's archive layout exists (the Tessera SDK); a mix needs per-module manifests and a combined README (E1)
+    if wanted != ["context"]:
+        raise Refusal(f"only the context module can be exported so far; this request needs {', '.join(wanted)}")
     checker = load_module(os.path.join(tree, "scripts", "check-sources.py"), "tessera_check_sources")
     problems = checker.check(tree)
     if problems:
         raise Refusal("cmake/sources.json does not match the tree:\n  " + "\n  ".join(problems[:10]))
     manifest = checker.load(tree)
-    paths = {p for p, _kind, _owner in checker.listed_files(manifest)} | set(EXTRA)
+    paths = {p for p, _kind, _owner in checker.listed_files(manifest)} | set(mods["context"]["extra"])
     return manifest, sorted(paths)
 
 
@@ -228,8 +217,8 @@ def dangling_links(contents):
     return missing
 
 
-def build_contents(tree, ref, root, epoch_override):
-    manifest, paths = select_files(tree)
+def build_contents(tree, ref, root, epoch_override, modules=("context",)):
+    manifest, paths = select_files(tree, modules)
     version = version_of(tree)
     contents = {p: read_text_file(tree, p) for p in paths}
 
@@ -366,7 +355,7 @@ def changes_page(old, new):
     return "\n".join(lines) + "\n"
 
 
-def build(root, out, ref=None, epoch=None, previous=None, require_clean=False):
+def build(root, out, ref=None, epoch=None, previous=None, require_clean=False, modules=("context",)):
     root = os.path.abspath(root)
     with tempfile.TemporaryDirectory() as tmp:
         tree = root
@@ -374,7 +363,7 @@ def build(root, out, ref=None, epoch=None, previous=None, require_clean=False):
             tree = os.path.join(tmp, "tree")
             os.makedirs(tree)
             materialise(root, ref, tree)
-        version, ep, info, contents = build_contents(tree, ref, root, epoch)
+        version, ep, info, contents = build_contents(tree, ref, root, epoch, modules)
         if require_clean and info["source_commit"].endswith("-dirty"):
             raise Refusal("the working tree has uncommitted changes in files of the SDK (--require-clean)")
         top = f"tessera-{version}-sdk-src"
@@ -406,7 +395,7 @@ def self_test():
         def fresh_tree(name):
             dst = os.path.join(tmp, name)
             os.makedirs(dst)
-            for item in ("src", "include", "cmake", "docs", "scripts", "porting"):
+            for item in ("src", "include", "cmake", "docs", "scripts", "porting", "modules"):
                 shutil.copytree(os.path.join(DEFAULT_ROOT, item), os.path.join(dst, item),
                                 ignore=shutil.ignore_patterns("__pycache__", "compat-samples", "abi"))
             for f in ("LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "CMakeLists.txt"):
@@ -496,7 +485,13 @@ def self_test():
 
         refuses("a file under src/ that the manifest does not list", unlisted, "does not match the tree")
         refuses("a binary in a listed file", binary, "NUL byte")
-        refuses("a missing licence", no_licence, "LICENSE is needed")
+        refuses("a missing licence", no_licence, "names LICENSE, which does not exist")
+        try:
+            build(base, os.path.join(tmp, "unknown"), epoch=1700000000, modules=["ghost"])
+            failures.append("an unknown module was not refused")
+        except Refusal as e:
+            if "unknown module" not in str(e):
+                failures.append(f"an unknown module was refused for the wrong reason: {e}")
 
         # 5. The changes page notices an added file and a changed ABI.
         newer = fresh_tree("newer")
@@ -514,7 +509,7 @@ def self_test():
         for f in failures:
             print("self-test FAILED:", f)
         return 1
-    print("self-test passed: byte-identical rebuilds, contents and hashes, CRLF-independent, 3 refusals, changes page")
+    print("self-test passed: byte-identical rebuilds, contents and hashes, CRLF-independent, 4 refusals, changes page")
     return 0
 
 
@@ -526,13 +521,14 @@ def main(argv):
     ap.add_argument("--epoch", type=int, default=None, help="timestamp for every file (default: SOURCE_DATE_EPOCH, else the commit time)")
     ap.add_argument("--previous", default=None, help="an earlier SDK (.zip, .tar.gz or tessera-sdk.json): also write what changed")
     ap.add_argument("--require-clean", action="store_true", help="refuse a working tree with uncommitted changes to SDK files")
+    ap.add_argument("--modules", default="context", help="comma-separated modules to export (default: context, the only one so far)")
     ap.add_argument("--self-test", action="store_true")
     args = ap.parse_args(argv)
     if args.self_test:
         return self_test()
     out = args.out or os.path.join(args.root, "build", "sdk")
     try:
-        info, written = build(args.root, out, args.ref, args.epoch, args.previous, args.require_clean)
+        info, written = build(args.root, out, args.ref, args.epoch, args.previous, args.require_clean, args.modules.split(","))
     except Refusal as e:
         print(f"make-sdk: refused: {e}", file=sys.stderr)
         return 1
