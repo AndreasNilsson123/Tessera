@@ -81,7 +81,7 @@ jobs:
       - name: Build
         run: cmake --build build/release --config Release --parallel
       - name: Test (no GPU required)
-        run: ctest --test-dir build/release -C Release --output-on-failure -E "gpu|java|soak|fault|diag_(text|json)"
+        run: ctest --test-dir build/release -C Release --output-on-failure -LE gpu -E "java|soak|fault|diag_(text|json)"
       - name: Package
         run: cpack --config build/release/CPackConfig.cmake -G ${{ matrix.cpack }} -C Release -B dist
       - name: Collect the Java build outputs
