@@ -364,7 +364,7 @@ jobs:
           python scripts/cost-report.py --markdown | tee cost.md
           cat cost.md >> "$GITHUB_STEP_SUMMARY"
           python scripts/cost-report.py --json > cost.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: cost-report-${{ matrix.os }}
           path: |
@@ -412,7 +412,7 @@ jobs:
               name = next(n for n in zf.namelist() if n.endswith("/tessera-sdk.json"))
               open("sdk-info/tessera-sdk.json", "wb").write(zf.read(name))
           EOF
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: sdk-info-${{ matrix.os }}
           path: sdk-info/tessera-sdk.json
