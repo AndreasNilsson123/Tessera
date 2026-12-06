@@ -248,3 +248,22 @@ Changes from the plan above, decided while building it:
 Checks added: `check-modules.py` now scans a cpu-only module's files for GL, window-system, `dlfcn.h` and Tessera includes and reads each
 module's version macros; `make-sdk.py --modules a,b` exports any set (math alone gets a generated top-level `CMakeLists.txt`; with
 context, Tessera's own is kept and picks up `modules/*`); `module-smoke.py` builds and tests an export from an empty directory.
+
+## E2 status (culling)
+
+Built `modules/culling` (`tcull`, layer 2, cpu-only, depends on math): batched sphere and box culling against a frustum, a maximum
+distance and a smallest on-screen size, with the culling reason per object; a BVH (median split, refit, query); a build without the
+BVH (`TCULL_WITH_BVH=OFF`) that answers `UNSUPPORTED`; a benchmark with a recorded baseline. See `docs/culling.md`.
+
+Changes from the plan above, decided while building it:
+- **AoS input instead of SoA.** SoA pays off with SIMD, which is not written yet; the scalar path is the reference SIMD will be tested against.
+- **Compiled static library, not header-only:** it has an opaque handle and a feature switch, so it is a real C ABI with a baseline
+  (`docs/abi/culling.json`, checked by `abi_check_culling`; `abi-check.py` now takes `--api-prefix` and `--symbols`).
+- **Shared shape:** `modules/ModuleOptions.cmake` holds the warning and sanitizer settings every module uses; math uses it too.
+- **Deferred:** SIMD and threaded batches, a shared build with `abi-check --lib`, the symbol prefix, orthographic size culling, SAH builds.
+
+Verified on Windows (MSVC): 93,000 checks, no-BVH build, export from an empty directory, ABI baseline, 12 mutations all caught. Not yet
+run on Linux or macOS.
+
+Also fixed after the E1 CI run: gcc `maybe-uninitialized` in the math test, MSVC C4723 in `tmRayAabb` callers, clang-format on the new
+modules, and `module-smoke.py` reading ctest's summary on macOS (it prints "100% tests passed out of N" there).

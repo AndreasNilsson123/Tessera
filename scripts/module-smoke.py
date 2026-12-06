@@ -22,7 +22,7 @@ import zipfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 # the ctest names each module's tests register; a module with no entry carries no tests of its own
-TESTS = {"math": ["math_c", "math_cpp"]}
+TESTS = {"math": ["math_c", "math_cpp"], "culling": ["culling", "culling_nobvh"]}
 
 
 def run(cmd, cwd, label):
@@ -60,11 +60,13 @@ def main():
             print(f"module-smoke: the archive for {args.modules} does not carry the tests {missing} (it has {sorted(names)})")
             return 1
         out_t = run(["ctest", "--test-dir", build, "-C", "Debug", "--output-on-failure"], tmp, "ctest")
-        passed = re.search(r"(\d+)% tests passed, (\d+) tests failed out of (\d+)", out_t)
-        if not passed or passed.group(2) != "0" or int(passed.group(3)) < len(expect):
-            print(f"module-smoke: tests did not all pass:\n{out_t[-2000:]}")
+        # ctest exits non-zero on a failure (run() stopped us then); its summary reads "100% tests passed, 0 tests failed out of N" or,
+        # on some versions, "100% tests passed out of N"
+        total = re.search(r"tests passed.*? out of (\d+)", out_t)
+        if not total or int(total.group(1)) < len(expect):
+            print(f"module-smoke: fewer tests ran than expected:\n{out_t[-2000:]}")
             return 1
-        print(f"module-smoke: {args.modules} built and tested from an empty directory ({passed.group(3)} tests)")
+        print(f"module-smoke: {args.modules} built and tested from an empty directory ({total.group(1)} tests)")
     shutil.rmtree(tmp, ignore_errors=True)
     return 0
 

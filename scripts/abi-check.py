@@ -39,13 +39,25 @@ SCALARS = {
     "int8_t": 1, "uint8_t": 1, "char": 1,
     "int16_t": 2, "uint16_t": 2,
     "int32_t": 4, "uint32_t": 4, "float": 4, "TesseraResult": 4, "TesseraEnum": 4,
-    "int64_t": 8, "uint64_t": 8, "double": 8, "TesseraHandle": 8, "TesseraContext": 8,
+    "int64_t": 8, "uint64_t": 8, "double": 8, "TesseraHandle": 8, "TesseraContext": 8, "TcullResult": 4, "TcullBvh": 8,
     "size_t": 8,  # the header does not use it in a struct; 64-bit baseline
 }
 POINTER = 8
 
-IGNORED_MACROS = re.compile(r"^(TESSERA_H|TESSERA_API|TESSERA_CALL|TESSERA_VERSION_(MAJOR|MINOR|PATCH)|TESSERA_ABI_VERSION|"
-                            r"TESSERA_EXPORT.*)$")
+# Another module with a C API (tcull) uses the same rules with its own names: --api-prefix TCULL --symbols tcull (configure()).
+API_PREFIX = "TESSERA"
+SYMBOLS = "tessera"
+IGNORED_MACROS = None
+
+
+def configure(api_prefix, symbols):
+    """Sets the macro prefix (TESSERA_API, TESSERA_CALL, TESSERA_*) and the function-name prefix (tessera*) the parser looks for."""
+    global API_PREFIX, SYMBOLS, IGNORED_MACROS
+    API_PREFIX, SYMBOLS = api_prefix, symbols
+    IGNORED_MACROS = re.compile(r"^(%s_H|%s_API|%s_CALL|%s_VERSION_(MAJOR|MINOR|PATCH)|%s_ABI_VERSION|%s_EXPORT.*)$" % ((api_prefix,) * 6))
+
+
+configure("TESSERA", "tessera")
 
 
 def strip_comments(text):
@@ -59,7 +71,7 @@ def squash(s):
 
 def parse_functions(text):
     out = {}
-    for m in re.finditer(r"TESSERA_API\s+(.*?)\bTESSERA_CALL\s+(\w+)\s*\((.*?)\)\s*;", text, flags=re.S):
+    for m in re.finditer(r"%s_API\s+(.*?)\b%s_CALL\s+(\w+)\s*\((.*?)\)\s*;" % (API_PREFIX, API_PREFIX), text, flags=re.S):
         ret, name, params = squash(m.group(1)), m.group(2), squash(m.group(3))
         params = "void" if params == "" else re.sub(r"\s*\*\s*", "* ", params).replace("* ,", "*,")
         params = re.sub(r"\s+", " ", params).strip()
@@ -70,7 +82,7 @@ def parse_functions(text):
 def parse_macros(text):
     out = {}
     text = re.sub(r"\\[ \t]*\r?\n", " ", text)  # line continuations
-    for m in re.finditer(r"^[ \t]*#[ \t]*define[ \t]+(TESSERA_\w+)(?![\w(])[ \t]+(.+?)[ \t]*$", text, flags=re.M):
+    for m in re.finditer(r"^[ \t]*#[ \t]*define[ \t]+(%s_\w+)(?![\w(])[ \t]+(.+?)[ \t]*$" % API_PREFIX, text, flags=re.M):
         name, value = m.group(1), squash(m.group(2))
         if IGNORED_MACROS.match(name):
             continue
@@ -240,12 +252,12 @@ def check_library(lib, cur, prefix=""):
     """The library's exported API: <prefix>tessera* must be exactly the header's functions; with a prefix, no plain tessera*
     symbol may be exported at all (a rename that missed a function would leave one behind)."""
     everything = library_exports(lib)
-    exported = {n[len(prefix):] for n in everything if n.startswith(prefix + "tessera")}
+    exported = {n[len(prefix):] for n in everything if n.startswith(prefix + SYMBOLS)}
     declared = set(cur["functions"])
     problems = ["exported but not declared in the header: %s%s" % (prefix, n) for n in sorted(exported - declared)]
     problems += ["declared but not exported: %s%s" % (prefix, n) for n in sorted(declared - exported)]
     if prefix:
-        problems += ["exported without the prefix: %s" % n for n in sorted(n for n in everything if n.startswith("tessera"))]
+        problems += ["exported without the prefix: %s" % n for n in sorted(n for n in everything if n.startswith(SYMBOLS))]
     return problems
 
 
@@ -357,10 +369,13 @@ def main():
     ap.add_argument("--update", action="store_true", help="rewrite the baseline from the header")
     ap.add_argument("--dump", action="store_true")
     ap.add_argument("--self-test", action="store_true")
+    ap.add_argument("--api-prefix", default="TESSERA", help="the macro prefix of the header (TESSERA_API...): TCULL for tcull")
+    ap.add_argument("--symbols", default="tessera", help="the prefix of the exported function names: tcull for tcull")
     ap.add_argument("--header", default=HEADER)
     ap.add_argument("--baseline", default=BASELINE)
     args = ap.parse_args()
     args.header_is_custom = os.path.abspath(args.header) != os.path.abspath(HEADER)
+    configure(args.api_prefix, args.symbols)
 
     if args.self_test:
         self_test()

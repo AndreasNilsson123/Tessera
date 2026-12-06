@@ -23,6 +23,13 @@ if(Python3_Interpreter_FOUND)
     # An exported subset stands alone: archive of the math module only, built and tested from an empty directory (math + context is run by CI's sdk job).
     add_test(NAME module_export_math COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/module-smoke.py --modules math)
     set_tests_properties(module_export_math PROPERTIES TIMEOUT 300)
+
+    # Culling: exported with the math module it needs, from an empty directory; and its C API against the recorded baseline.
+    add_test(NAME module_export_culling COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/module-smoke.py --modules culling)
+    set_tests_properties(module_export_culling PROPERTIES TIMEOUT 300)
+    add_test(NAME abi_check_culling COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/abi-check.py
+             --header ${PROJECT_SOURCE_DIR}/modules/culling/include/tcull/tcull.h --baseline ${PROJECT_SOURCE_DIR}/docs/abi/culling.json
+             --api-prefix TCULL --symbols tcull)
     # The source SDK generator: byte-identical rebuilds, contents and hashes, LF-normalised, refuses unlisted/binary/missing files.
     add_test(NAME sdk_make_selftest COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/make-sdk.py --self-test)
     # Every TESSERA_* environment variable is read through one function, so TESSERA_NO_ENV can switch them all off.

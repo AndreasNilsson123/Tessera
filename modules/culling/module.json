@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "name": "culling",
+  "summary": "tcull: frustum, distance and size culling in batches, and a bounding volume hierarchy (CPU, C API)",
+  "layer": 2,
+  "cpu_only": true,
+  "depends": [
+    "math"
+  ],
+  "prefix": "TCULL",
+  "header": "modules/culling/include/tcull/tcull.h",
+  "sources": "",
+  "files": [
+    "modules/culling/CMakeLists.txt",
+    "modules/culling/include/tcull/tcull.h",
+    "modules/culling/src/tcull.cpp",
+    "modules/culling/tests/test_culling.cpp",
+    "modules/culling/tests/test_culling_nobvh.cpp",
+    "modules/culling/bench/bench_culling.cpp",
+    "modules/culling/bench/baseline.txt"
+  ],
+  "extra": [
+    "LICENSE",
+    "NOTICE",
+    "THIRD_PARTY_NOTICES.md",
+    "docs/culling.md",
+    "modules/ModuleOptions.cmake"
+  ]
+}

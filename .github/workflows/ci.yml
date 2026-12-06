@@ -400,6 +400,7 @@ jobs:
         run: |
           python scripts/module-smoke.py --modules math
           python scripts/module-smoke.py --modules math,context
+          python scripts/module-smoke.py --modules culling
       - name: Keep the file list for the comparison
         shell: bash
         run: |

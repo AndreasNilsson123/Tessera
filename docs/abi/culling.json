@@ -1,0 +1,245 @@
+{
+ "functions": {
+  "tcullBvhCreate": {
+   "params": "const TcullBvhDesc* desc, TcullBvh* outBvh",
+   "return": "TcullResult"
+  },
+  "tcullBvhCull": {
+   "params": "TcullBvh bvh, const TcullCullDesc* desc, uint32_t* outIndices, uint32_t capacity, uint32_t* outCount",
+   "return": "TcullResult"
+  },
+  "tcullBvhDestroy": {
+   "params": "TcullBvh bvh",
+   "return": "void"
+  },
+  "tcullBvhGetInfo": {
+   "params": "TcullBvh bvh, TcullBvhInfo* outInfo",
+   "return": "TcullResult"
+  },
+  "tcullBvhRefit": {
+   "params": "TcullBvh bvh, const tmAabb* bounds, uint32_t count",
+   "return": "TcullResult"
+  },
+  "tcullCompactVisible": {
+   "params": "const uint8_t* results, uint32_t count, uint32_t* outIndices, uint32_t capacity, uint32_t* outCount",
+   "return": "TcullResult"
+  },
+  "tcullCullBoxes": {
+   "params": "const TcullCullDesc* desc, const tmAabb* boxes, uint32_t count, uint8_t* outResults",
+   "return": "TcullResult"
+  },
+  "tcullCullSpheres": {
+   "params": "const TcullCullDesc* desc, const tmSphere* spheres, uint32_t count, uint8_t* outResults",
+   "return": "TcullResult"
+  },
+  "tcullGetAbiVersion": {
+   "params": "void",
+   "return": "int32_t"
+  },
+  "tcullGetBuildInfo": {
+   "params": "TcullBuildInfo* outInfo",
+   "return": "TcullResult"
+  },
+  "tcullGetVersion": {
+   "params": "int32_t* major, int32_t* minor, int32_t* patch",
+   "return": "#elif defined(_WIN32) #if defined(TCULL_BUILDING) #define TCULL_API __declspec(dllexport) #else #define TCULL_API __declspec(dllimport) #endif #elif defined(__GNUC__) || defined(__clang__) #define TCULL_API __attribute__((visibility(\"default\"))) #else #define TCULL_API #endif #if defined(_WIN32) #define TCULL_CALL __cdecl #else #define TCULL_CALL #endif #ifdef __cplusplus extern \"C\" { #endif typedef int32_t TcullResult; #define TCULL_OK 0 #define TCULL_ERROR_INVALID_ARGUMENT \\ (-1) #define TCULL_ERROR_OUT_OF_MEMORY (-2) #define TCULL_ERROR_UNSUPPORTED \\ (-3) #define TCULL_ERROR_BUFFER_TOO_SMALL \\ (-4) TCULL_API void"
+  }
+ },
+ "macros": {
+  "TCULL_CULLED_BOTTOM": "0x12u",
+  "TCULL_CULLED_DEPTH0": "0x14u",
+  "TCULL_CULLED_DEPTH1": "0x15u",
+  "TCULL_CULLED_DISTANCE": "0x20u",
+  "TCULL_CULLED_LEFT": "0x10u",
+  "TCULL_CULLED_RIGHT": "0x11u",
+  "TCULL_CULLED_SIZE": "0x21u",
+  "TCULL_CULLED_TOP": "0x13u",
+  "TCULL_ERROR_BUFFER_TOO_SMALL": "(-4)",
+  "TCULL_ERROR_INVALID_ARGUMENT": "(-1)",
+  "TCULL_ERROR_OUT_OF_MEMORY": "(-2)",
+  "TCULL_ERROR_UNSUPPORTED": "(-3)",
+  "TCULL_FEATURE_BVH": "0x1u",
+  "TCULL_OK": "0",
+  "TCULL_TEST_DISTANCE": "0x2u",
+  "TCULL_TEST_FRUSTUM": "0x1u",
+  "TCULL_TEST_SIZE": "0x4u",
+  "TCULL_VISIBLE_INSIDE": "0x01u",
+  "TCULL_VISIBLE_PARTIAL": "0x02u"
+ },
+ "structs": {
+  "TcullBuildInfo": {
+   "align": 4,
+   "fields": [
+    {
+     "name": "structSize",
+     "offset": 0,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "abiVersion",
+     "offset": 4,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "features",
+     "offset": 8,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "reserved",
+     "offset": 12,
+     "size": 20,
+     "type": "uint8_t[20]"
+    }
+   ],
+   "size": 32
+  },
+  "TcullBvhDesc": {
+   "align": 8,
+   "fields": [
+    {
+     "name": "structSize",
+     "offset": 0,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "maxLeafSize",
+     "offset": 4,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "bounds",
+     "offset": 8,
+     "size": 8,
+     "type": "const tmAabb*"
+    },
+    {
+     "name": "count",
+     "offset": 16,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "allocator",
+     "offset": 24,
+     "size": 8,
+     "type": "const tmAllocator*"
+    },
+    {
+     "name": "reserved",
+     "offset": 32,
+     "size": 16,
+     "type": "uint8_t[16]"
+    }
+   ],
+   "size": 48
+  },
+  "TcullBvhInfo": {
+   "align": 4,
+   "fields": [
+    {
+     "name": "structSize",
+     "offset": 0,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "itemCount",
+     "offset": 4,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "nodeCount",
+     "offset": 8,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "depth",
+     "offset": 12,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "boundsMin",
+     "offset": 16,
+     "size": 12,
+     "type": "float[3]"
+    },
+    {
+     "name": "boundsMax",
+     "offset": 28,
+     "size": 12,
+     "type": "float[3]"
+    },
+    {
+     "name": "reserved",
+     "offset": 40,
+     "size": 16,
+     "type": "uint8_t[16]"
+    }
+   ],
+   "size": 56
+  },
+  "TcullCullDesc": {
+   "align": 8,
+   "fields": [
+    {
+     "name": "structSize",
+     "offset": 0,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "tests",
+     "offset": 4,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "frustum",
+     "offset": 8,
+     "size": 8,
+     "type": "const tmFrustum*"
+    },
+    {
+     "name": "eye",
+     "offset": 16,
+     "size": 12,
+     "type": "float[3]"
+    },
+    {
+     "name": "maxDistance",
+     "offset": 28,
+     "size": 4,
+     "type": "float"
+    },
+    {
+     "name": "minPixels",
+     "offset": 32,
+     "size": 4,
+     "type": "float"
+    },
+    {
+     "name": "pixelsPerUnit",
+     "offset": 36,
+     "size": 4,
+     "type": "float"
+    },
+    {
+     "name": "reserved",
+     "offset": 40,
+     "size": 24,
+     "type": "uint8_t[24]"
+    }
+   ],
+   "size": 64
+  }
+ }
+}

@@ -23,6 +23,7 @@
     "LICENSE",
     "NOTICE",
     "THIRD_PARTY_NOTICES.md",
-    "docs/math.md"
+    "docs/math.md",
+    "modules/ModuleOptions.cmake"
   ]
 }
