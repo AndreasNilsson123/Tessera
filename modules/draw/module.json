@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "name": "draw",
+  "summary": "tdraw: a thin device interface over OpenGL / OpenGL ES: buffers, shaders, pipelines, recorded commands, a frame loop with context-loss recovery (C API)",
+  "layer": 4,
+  "cpu_only": false,
+  "depends": [
+    "math",
+    "context"
+  ],
+  "prefix": "TDRAW",
+  "header": "modules/draw/include/tdraw/tdraw.h",
+  "sources": "",
+  "files": [
+    "modules/draw/CMakeLists.txt",
+    "modules/draw/include/tdraw/tdraw.h",
+    "modules/draw/src/backend.hpp",
+    "modules/draw/src/tdraw.cpp",
+    "modules/draw/src/fake_backend.cpp",
+    "modules/draw/src/gl_backend.cpp",
+    "modules/draw/tests/test_draw_fake.cpp",
+    "modules/draw/tests/test_draw_gl.cpp"
+  ],
+  "extra": [
+    "CMakeLists.txt",
+    "LICENSE",
+    "NOTICE",
+    "THIRD_PARTY_NOTICES.md",
+    "docs/draw.md",
+    "modules/ModuleOptions.cmake"
+  ]
+}

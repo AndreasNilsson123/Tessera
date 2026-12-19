@@ -23,6 +23,12 @@ set_tests_properties(module_export_culling PROPERTIES TIMEOUT 300)
 add_test(NAME abi_check_culling COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/abi-check.py
          --header ${PROJECT_SOURCE_DIR}/modules/culling/include/tcull/tcull.h --baseline ${PROJECT_SOURCE_DIR}/docs/abi/culling.json
          --api-prefix TCULL --symbols tcull)
+# Draw: exported with the math and context modules it needs; and its C API against the recorded baseline.
+add_test(NAME module_export_draw COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/module-smoke.py --modules draw)
+set_tests_properties(module_export_draw PROPERTIES TIMEOUT 600)
+add_test(NAME abi_check_draw COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/abi-check.py
+         --header ${PROJECT_SOURCE_DIR}/modules/draw/include/tdraw/tdraw.h --baseline ${PROJECT_SOURCE_DIR}/docs/abi/draw.json
+         --api-prefix TDRAW --symbols tdraw)
 # The source SDK generator: byte-identical rebuilds, contents and hashes, LF-normalised, refuses unlisted/binary/missing files.
 add_test(NAME sdk_make_selftest COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/make-sdk.py --self-test)
 add_test(NAME release_check_selftest COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/release-check.py --self-test)

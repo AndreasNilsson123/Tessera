@@ -193,7 +193,7 @@ something that is missing? Tessera answers in three tiers, and the engine module
 | E1 | math | all listed operations tested against references; exports alone; ABI baseline recorded. **Done locally on Windows (MSVC) and, once WSL has run, Linux; see "E1 status" below** |
 | E2 | culling (frustum, batched, hierarchy, distance) | agrees with the scalar reference under random input; exports with math only; benchmark baseline |
 | E3 | culling: software occlusion | tested against a brute-force reference; feature switch keeps the entry point. **Done: see docs/culling.md** (`TCULL_WITH_OCCLUSION`, tests `culling_occlusion` and `culling_noocc`) |
-| E4 | draw: device interface, buffers, shaders, pipelines, command recording, frame loop | triangle and instanced scene render on WGL and EGL; fake-device tests for every fallback; context-loss recovery tested |
+| E4 | draw: device interface, buffers, shaders, pipelines, command recording, frame loop | triangle and instanced scene render on WGL and EGL; fake-device tests for every fallback; context-loss recovery tested. **Done on WGL and the fake device: see docs/draw.md** (tests `draw_fake`, `draw_gl`; EGL and Linux/macOS runs come from CI) |
 | E5 | draw: render graph, indirect and compute | graph reorders and prunes correctly; capability-gated paths tested on and off |
 | E6 | post: MSAA resolve, FXAA, tonemap | image tests pass on two drivers; each works without the graph |
 | E7 | SMAA, bloom, temporal AA hooks | as E6 |

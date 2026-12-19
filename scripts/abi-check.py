@@ -39,7 +39,7 @@ SCALARS = {
     "int8_t": 1, "uint8_t": 1, "char": 1,
     "int16_t": 2, "uint16_t": 2,
     "int32_t": 4, "uint32_t": 4, "float": 4, "TesseraResult": 4, "TesseraEnum": 4,
-    "int64_t": 8, "uint64_t": 8, "double": 8, "TesseraHandle": 8, "TesseraContext": 8, "TcullResult": 4, "TcullBvh": 8,
+    "int64_t": 8, "uint64_t": 8, "double": 8, "TesseraHandle": 8, "TesseraContext": 8, "TcullResult": 4, "TcullBvh": 8, "TdrawResult": 4, "TdrawDevice": 8, "TdrawBuffer": 8, "TdrawShader": 8, "TdrawPipeline": 8, "TdrawCommands": 8,
     "size_t": 8,  # the header does not use it in a struct; 64-bit baseline
 }
 POINTER = 8

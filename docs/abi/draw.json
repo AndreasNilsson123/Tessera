@@ -1,0 +1,784 @@
+{
+ "functions": {
+  "tdrawBufferContentsLost": {
+   "params": "TdrawBuffer buffer, int32_t* outLost",
+   "return": "TdrawResult"
+  },
+  "tdrawBufferCreate": {
+   "params": "TdrawDevice device, const TdrawBufferDesc* desc, TdrawBuffer* outBuffer",
+   "return": "TdrawResult"
+  },
+  "tdrawBufferDestroy": {
+   "params": "TdrawBuffer buffer",
+   "return": "void"
+  },
+  "tdrawBufferUpdate": {
+   "params": "TdrawBuffer buffer, uint32_t offset, const void* data, uint32_t size",
+   "return": "TdrawResult"
+  },
+  "tdrawCmdBindIndexBuffer": {
+   "params": "TdrawCommands commands, TdrawBuffer buffer, uint32_t offset, uint32_t indexType",
+   "return": "TdrawResult"
+  },
+  "tdrawCmdBindPipeline": {
+   "params": "TdrawCommands commands, TdrawPipeline pipeline",
+   "return": "TdrawResult"
+  },
+  "tdrawCmdBindUniformBuffer": {
+   "params": "TdrawCommands commands, uint32_t binding, TdrawBuffer buffer, uint32_t offset, uint32_t size",
+   "return": "TdrawResult"
+  },
+  "tdrawCmdBindVertexBuffer": {
+   "params": "TdrawCommands commands, uint32_t slot, TdrawBuffer buffer, uint32_t offset",
+   "return": "TdrawResult"
+  },
+  "tdrawCmdClear": {
+   "params": "TdrawCommands commands, uint32_t flags, float r, float g, float b, float a, float depth",
+   "return": "TdrawResult"
+  },
+  "tdrawCmdDraw": {
+   "params": "TdrawCommands commands, uint32_t vertexCount, uint32_t instanceCount, uint32_t firstVertex, uint32_t firstInstance",
+   "return": "TdrawResult"
+  },
+  "tdrawCmdDrawIndexed": {
+   "params": "TdrawCommands commands, uint32_t indexCount, uint32_t instanceCount, uint32_t firstIndex, int32_t baseVertex, uint32_t firstInstance",
+   "return": "TdrawResult"
+  },
+  "tdrawCmdSetViewport": {
+   "params": "TdrawCommands commands, int32_t x, int32_t y, uint32_t width, uint32_t height",
+   "return": "TdrawResult"
+  },
+  "tdrawCommandsCreate": {
+   "params": "TdrawDevice device, const TdrawCommandsDesc* desc, TdrawCommands* outCommands",
+   "return": "TdrawResult"
+  },
+  "tdrawCommandsDestroy": {
+   "params": "TdrawCommands commands",
+   "return": "void"
+  },
+  "tdrawCommandsReset": {
+   "params": "TdrawCommands commands",
+   "return": "TdrawResult"
+  },
+  "tdrawDeviceCreate": {
+   "params": "const TdrawDeviceDesc* desc, TdrawDevice* outDevice",
+   "return": "TdrawResult"
+  },
+  "tdrawDeviceDestroy": {
+   "params": "TdrawDevice device",
+   "return": "void"
+  },
+  "tdrawDeviceRebuild": {
+   "params": "TdrawDevice device",
+   "return": "TdrawResult"
+  },
+  "tdrawExplainFeature": {
+   "params": "TdrawDevice device, uint32_t feature, char* out, uint32_t capacity, uint32_t* outNeeded",
+   "return": "TdrawResult"
+  },
+  "tdrawFakeGetLog": {
+   "params": "TdrawDevice device, char* out, uint32_t capacity, uint32_t* outNeeded, int32_t clear",
+   "return": "TdrawResult"
+  },
+  "tdrawFakeLoseContext": {
+   "params": "TdrawDevice device",
+   "return": "TdrawResult"
+  },
+  "tdrawFeatureName": {
+   "params": "uint32_t feature",
+   "return": "const char*"
+  },
+  "tdrawFrameBegin": {
+   "params": "TdrawDevice device, TesseraContext context",
+   "return": "TdrawResult"
+  },
+  "tdrawFrameEnd": {
+   "params": "TdrawDevice device, TesseraContext context",
+   "return": "TdrawResult"
+  },
+  "tdrawGetAbiVersion": {
+   "params": "void",
+   "return": "int32_t"
+  },
+  "tdrawGetBuildInfo": {
+   "params": "TdrawBuildInfo* outInfo",
+   "return": "TdrawResult"
+  },
+  "tdrawGetCaps": {
+   "params": "TdrawDevice device, TdrawCaps* outCaps",
+   "return": "TdrawResult"
+  },
+  "tdrawGetLastErrorMessage": {
+   "params": "void",
+   "return": "const char*"
+  },
+  "tdrawGetVersion": {
+   "params": "int32_t* major, int32_t* minor, int32_t* patch",
+   "return": "void"
+  },
+  "tdrawPipelineCreate": {
+   "params": "TdrawDevice device, const TdrawPipelineDesc* desc, TdrawPipeline* outPipeline",
+   "return": "TdrawResult"
+  },
+  "tdrawPipelineDestroy": {
+   "params": "TdrawPipeline pipeline",
+   "return": "void"
+  },
+  "tdrawPipelineGetInfo": {
+   "params": "TdrawPipeline pipeline, TdrawPipelineInfo* outInfo",
+   "return": "TdrawResult"
+  },
+  "tdrawReadPixels": {
+   "params": "TdrawDevice device, int32_t x, int32_t y, uint32_t width, uint32_t height, uint8_t* out, uint32_t capacityBytes",
+   "return": "TdrawResult"
+  },
+  "tdrawRecover": {
+   "params": "TdrawDevice device, TesseraContext lost, TesseraContext* outNew, uint32_t* outFlags",
+   "return": "TdrawResult"
+  },
+  "tdrawResultString": {
+   "params": "TdrawResult result",
+   "return": "#elif defined(_WIN32) #if defined(TDRAW_BUILDING) #define TDRAW_API __declspec(dllexport) #else #define TDRAW_API __declspec(dllimport) #endif #elif defined(__GNUC__) || defined(__clang__) #define TDRAW_API __attribute__((visibility(\"default\"))) #else #define TDRAW_API #endif #if defined(_WIN32) #define TDRAW_CALL __cdecl #else #define TDRAW_CALL #endif #ifdef __cplusplus extern \"C\" { #endif typedef int32_t TdrawResult; #define TDRAW_OK 0 #define TDRAW_ERROR_INVALID_ARGUMENT \\ (-1) #define TDRAW_ERROR_OUT_OF_MEMORY (-2) #define TDRAW_ERROR_UNSUPPORTED (-3) #define TDRAW_ERROR_BUFFER_TOO_SMALL (-4) #define TDRAW_ERROR_CONTEXT_LOST (-5) #define TDRAW_ERROR_SHADER_COMPILE \\ (-6) #define TDRAW_ERROR_NO_CONTEXT (-7) #define TDRAW_ERROR_DEVICE (-8) TDRAW_API const char*"
+  },
+  "tdrawShaderCreate": {
+   "params": "TdrawDevice device, const TdrawShaderDesc* desc, TdrawShader* outShader",
+   "return": "TdrawResult"
+  },
+  "tdrawShaderDestroy": {
+   "params": "TdrawShader shader",
+   "return": "void"
+  },
+  "tdrawSubmit": {
+   "params": "TdrawDevice device, TdrawCommands commands, TdrawSubmitInfo* outInfo",
+   "return": "TdrawResult"
+  }
+ },
+ "macros": {
+  "TDRAW_API_FAKE": "3u",
+  "TDRAW_API_GL": "1u",
+  "TDRAW_API_GLES": "2u",
+  "TDRAW_BLEND_DST_ALPHA": "4u",
+  "TDRAW_BLEND_DST_COLOR": "7u",
+  "TDRAW_BLEND_ONE": "1u",
+  "TDRAW_BLEND_ONE_MINUS_DST_ALPHA": "5u",
+  "TDRAW_BLEND_ONE_MINUS_SRC_ALPHA": "3u",
+  "TDRAW_BLEND_OP_ADD": "0u",
+  "TDRAW_BLEND_OP_REVERSE_SUBTRACT": "2u",
+  "TDRAW_BLEND_OP_SUBTRACT": "1u",
+  "TDRAW_BLEND_SRC_ALPHA": "2u",
+  "TDRAW_BLEND_SRC_COLOR": "6u",
+  "TDRAW_BLEND_ZERO": "0u",
+  "TDRAW_BUFFER_DYNAMIC": "0x1u",
+  "TDRAW_BUFFER_INDEX": "0x2u",
+  "TDRAW_BUFFER_SHADOW": "0x2u",
+  "TDRAW_BUFFER_UNIFORM": "0x4u",
+  "TDRAW_BUFFER_VERTEX": "0x1u",
+  "TDRAW_BUILD_FAKE": "0x2u",
+  "TDRAW_BUILD_GL": "0x1u",
+  "TDRAW_CLEAR_COLOR": "0x1u",
+  "TDRAW_CLEAR_DEPTH": "0x2u",
+  "TDRAW_COMMANDS_ALLOW_FALLBACK": "0x1u",
+  "TDRAW_COMPARE_ALWAYS": "7u",
+  "TDRAW_COMPARE_EQUAL": "5u",
+  "TDRAW_COMPARE_GEQUAL": "4u",
+  "TDRAW_COMPARE_GREATER": "3u",
+  "TDRAW_COMPARE_LEQUAL": "2u",
+  "TDRAW_COMPARE_LESS": "1u",
+  "TDRAW_COMPARE_NEVER": "8u",
+  "TDRAW_COMPARE_NOTEQUAL": "6u",
+  "TDRAW_COMPARE_OFF": "0u",
+  "TDRAW_CULL_BACK": "1u",
+  "TDRAW_CULL_FRONT": "2u",
+  "TDRAW_CULL_NONE": "0u",
+  "TDRAW_DEVICE_FAKE": "0x1u",
+  "TDRAW_ERROR_BUFFER_TOO_SMALL": "(-4)",
+  "TDRAW_ERROR_CONTEXT_LOST": "(-5)",
+  "TDRAW_ERROR_DEVICE": "(-8)",
+  "TDRAW_ERROR_INVALID_ARGUMENT": "(-1)",
+  "TDRAW_ERROR_NO_CONTEXT": "(-7)",
+  "TDRAW_ERROR_OUT_OF_MEMORY": "(-2)",
+  "TDRAW_ERROR_SHADER_COMPILE": "(-6)",
+  "TDRAW_ERROR_UNSUPPORTED": "(-3)",
+  "TDRAW_FEATURES_KNOWN": "0x1Fu",
+  "TDRAW_FEATURE_BASE_INSTANCE": "0x04u",
+  "TDRAW_FEATURE_BASE_VERTEX": "0x02u",
+  "TDRAW_FEATURE_INDEX_U32": "0x08u",
+  "TDRAW_FEATURE_INSTANCING": "0x01u",
+  "TDRAW_FEATURE_UNIFORM_BUFFER": "0x10u",
+  "TDRAW_FORMAT_R32_FLOAT": "1u",
+  "TDRAW_FORMAT_RG32_FLOAT": "2u",
+  "TDRAW_FORMAT_RGB32_FLOAT": "3u",
+  "TDRAW_FORMAT_RGBA32_FLOAT": "4u",
+  "TDRAW_FORMAT_RGBA8_UNORM": "5u",
+  "TDRAW_FRONT_CCW": "0u",
+  "TDRAW_FRONT_CW": "1u",
+  "TDRAW_INDEX_U16": "0u",
+  "TDRAW_INDEX_U32": "1u",
+  "TDRAW_OK": "0",
+  "TDRAW_PIPELINE_ALLOW_FALLBACK": "0x1u",
+  "TDRAW_RATE_INSTANCE": "1u",
+  "TDRAW_RATE_VERTEX": "0u",
+  "TDRAW_SHADER_FRAGMENT": "2u",
+  "TDRAW_SHADER_GLSL": "1u",
+  "TDRAW_SHADER_VERTEX": "1u",
+  "TDRAW_TOPOLOGY_LINES": "2u",
+  "TDRAW_TOPOLOGY_LINE_STRIP": "3u",
+  "TDRAW_TOPOLOGY_POINTS": "4u",
+  "TDRAW_TOPOLOGY_TRIANGLES": "0u",
+  "TDRAW_TOPOLOGY_TRIANGLE_STRIP": "1u"
+ },
+ "structs": {
+  "TdrawBufferDesc": {
+   "align": 8,
+   "fields": [
+    {
+     "name": "structSize",
+     "offset": 0,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "size",
+     "offset": 4,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "usage",
+     "offset": 8,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "flags",
+     "offset": 12,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "initialData",
+     "offset": 16,
+     "size": 8,
+     "type": "const void*"
+    },
+    {
+     "name": "reserved",
+     "offset": 24,
+     "size": 16,
+     "type": "uint8_t[16]"
+    }
+   ],
+   "size": 40
+  },
+  "TdrawBuildInfo": {
+   "align": 4,
+   "fields": [
+    {
+     "name": "structSize",
+     "offset": 0,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "abiVersion",
+     "offset": 4,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "features",
+     "offset": 8,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "reserved",
+     "offset": 12,
+     "size": 20,
+     "type": "uint8_t[20]"
+    }
+   ],
+   "size": 32
+  },
+  "TdrawCaps": {
+   "align": 4,
+   "fields": [
+    {
+     "name": "structSize",
+     "offset": 0,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "api",
+     "offset": 4,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "versionMajor",
+     "offset": 8,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "versionMinor",
+     "offset": 12,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "features",
+     "offset": 16,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "maxVertexAttributes",
+     "offset": 20,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "maxUniformBindings",
+     "offset": 24,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "reserved32",
+     "offset": 28,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "reserved",
+     "offset": 32,
+     "size": 32,
+     "type": "uint8_t[32]"
+    }
+   ],
+   "size": 64
+  },
+  "TdrawCommandsDesc": {
+   "align": 4,
+   "fields": [
+    {
+     "name": "structSize",
+     "offset": 0,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "capacityBytes",
+     "offset": 4,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "flags",
+     "offset": 8,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "reserved32",
+     "offset": 12,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "reserved",
+     "offset": 16,
+     "size": 16,
+     "type": "uint8_t[16]"
+    }
+   ],
+   "size": 32
+  },
+  "TdrawDeviceDesc": {
+   "align": 8,
+   "fields": [
+    {
+     "name": "structSize",
+     "offset": 0,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "flags",
+     "offset": 4,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "disableFeatures",
+     "offset": 8,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "reserved32",
+     "offset": 12,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "fakeCaps",
+     "offset": 16,
+     "size": 8,
+     "type": "const TdrawCaps*"
+    },
+    {
+     "name": "reserved",
+     "offset": 24,
+     "size": 24,
+     "type": "uint8_t[24]"
+    }
+   ],
+   "size": 48
+  },
+  "TdrawPipelineDesc": {
+   "align": 8,
+   "fields": [
+    {
+     "name": "structSize",
+     "offset": 0,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "vertexShader",
+     "offset": 8,
+     "size": 8,
+     "type": "TdrawShader"
+    },
+    {
+     "name": "fragmentShader",
+     "offset": 16,
+     "size": 8,
+     "type": "TdrawShader"
+    },
+    {
+     "name": "attributes",
+     "offset": 24,
+     "size": 8,
+     "type": "const TdrawVertexAttribute*"
+    },
+    {
+     "name": "attributeCount",
+     "offset": 32,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "bindings",
+     "offset": 40,
+     "size": 8,
+     "type": "const TdrawVertexBinding*"
+    },
+    {
+     "name": "bindingCount",
+     "offset": 48,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "uniformBlocks",
+     "offset": 56,
+     "size": 8,
+     "type": "const TdrawUniformBlock*"
+    },
+    {
+     "name": "uniformBlockCount",
+     "offset": 64,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "topology",
+     "offset": 68,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "cullMode",
+     "offset": 72,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "frontFace",
+     "offset": 76,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "depthCompare",
+     "offset": 80,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "depthWrite",
+     "offset": 84,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "blendEnable",
+     "offset": 88,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "srcColor",
+     "offset": 92,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "dstColor",
+     "offset": 96,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "colorOp",
+     "offset": 100,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "srcAlpha",
+     "offset": 104,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "dstAlpha",
+     "offset": 108,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "alphaOp",
+     "offset": 112,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "requiredFeatures",
+     "offset": 116,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "preferredFeatures",
+     "offset": 120,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "flags",
+     "offset": 124,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "reserved",
+     "offset": 128,
+     "size": 16,
+     "type": "uint8_t[16]"
+    }
+   ],
+   "size": 144
+  },
+  "TdrawPipelineInfo": {
+   "align": 4,
+   "fields": [
+    {
+     "name": "structSize",
+     "offset": 0,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "skippedPreferred",
+     "offset": 4,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "reserved",
+     "offset": 8,
+     "size": 24,
+     "type": "uint8_t[24]"
+    }
+   ],
+   "size": 32
+  },
+  "TdrawShaderDesc": {
+   "align": 8,
+   "fields": [
+    {
+     "name": "structSize",
+     "offset": 0,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "stage",
+     "offset": 4,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "language",
+     "offset": 8,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "sourceLength",
+     "offset": 12,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "source",
+     "offset": 16,
+     "size": 8,
+     "type": "const char*"
+    },
+    {
+     "name": "reserved",
+     "offset": 24,
+     "size": 16,
+     "type": "uint8_t[16]"
+    }
+   ],
+   "size": 40
+  },
+  "TdrawSubmitInfo": {
+   "align": 4,
+   "fields": [
+    {
+     "name": "structSize",
+     "offset": 0,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "fallbacksTaken",
+     "offset": 4,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "commandCount",
+     "offset": 8,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "drawCalls",
+     "offset": 12,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "reserved",
+     "offset": 16,
+     "size": 16,
+     "type": "uint8_t[16]"
+    }
+   ],
+   "size": 32
+  },
+  "TdrawUniformBlock": {
+   "align": 8,
+   "fields": [
+    {
+     "name": "name",
+     "offset": 0,
+     "size": 8,
+     "type": "const char*"
+    },
+    {
+     "name": "binding",
+     "offset": 8,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "reserved32",
+     "offset": 12,
+     "size": 4,
+     "type": "uint32_t"
+    }
+   ],
+   "size": 16
+  },
+  "TdrawVertexAttribute": {
+   "align": 4,
+   "fields": [
+    {
+     "name": "location",
+     "offset": 0,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "format",
+     "offset": 4,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "bufferSlot",
+     "offset": 8,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "offset",
+     "offset": 12,
+     "size": 4,
+     "type": "uint32_t"
+    }
+   ],
+   "size": 16
+  },
+  "TdrawVertexBinding": {
+   "align": 4,
+   "fields": [
+    {
+     "name": "slot",
+     "offset": 0,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "stride",
+     "offset": 4,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "inputRate",
+     "offset": 8,
+     "size": 4,
+     "type": "uint32_t"
+    },
+    {
+     "name": "reserved32",
+     "offset": 12,
+     "size": 4,
+     "type": "uint32_t"
+    }
+   ],
+   "size": 16
+  }
+ }
+}
