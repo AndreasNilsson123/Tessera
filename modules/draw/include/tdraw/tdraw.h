@@ -159,8 +159,9 @@ typedef struct TdrawBufferImpl* TdrawBuffer;
 #define TDRAW_BUFFER_INDEX 0x2u
 #define TDRAW_BUFFER_UNIFORM 0x4u /**< needs TDRAW_FEATURE_UNIFORM_BUFFER */
 #define TDRAW_BUFFER_DYNAMIC 0x1u /**< flags: the contents change often (a hint to the driver) */
-#define TDRAW_BUFFER_SHADOW 0x2u  /**< flags: keep a copy in memory, so the contents survive a lost context  \
-                                   */
+#define TDRAW_BUFFER_SHADOW                                                                                  \
+    0x2u /**< flags: keep a copy in memory, so the contents survive a lost context                           \
+          */
 typedef struct TdrawBufferDesc {
     uint32_t structSize;     /**< set to sizeof(TdrawBufferDesc) */
     uint32_t size;           /**< bytes, 1 .. 2^30 */

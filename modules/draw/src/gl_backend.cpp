@@ -47,6 +47,8 @@ constexpr GLenum GL_NO_ERROR_ = 0, GL_VERSION_ = 0x1F02, GL_ARRAY_BUFFER_ = 0x88
 constexpr GLuint GL_INVALID_INDEX_ = 0xFFFFFFFFu;
 constexpr uint32_t kMaxSlots = 32;
 
+// One function per line reads better than what the formatter makes of a long macro.
+// clang-format off
 #define TDRAW_GL_FUNCTIONS(X)                                                                                \
     X(const unsigned char*, GetString, (GLenum))                                                             \
     X(GLenum, GetError, ())                                                                                  \
@@ -114,6 +116,7 @@ constexpr uint32_t kMaxSlots = 32;
             X(void, DrawArraysInstancedBaseInstance, (GLenum, GLint, GLsizei, GLsizei, GLuint))              \
                 X(void, DrawElementsInstancedBaseVertexBaseInstance,                                         \
                   (GLenum, GLsizei, GLenum, const void*, GLsizei, GLint, GLuint))
+// clang-format on
 
 struct Gl {
 #define X(ret, name, args) ret(TDRAW_GL_CALL* name) args = nullptr;
