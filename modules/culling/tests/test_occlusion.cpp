@@ -119,13 +119,13 @@ static std::vector<Tri> randomTris(const Cam& c, int count, bool crossNear) {
 // float matrix could legitimately decide differently.
 static void referenceDepth(const Cam& c, const std::vector<Tri>& tris, int W, int H,
                            std::vector<double>& depth, std::vector<unsigned char>& uncertain) {
-    depth.assign(static_cast<size_t>(W) * H, 1.0);
-    uncertain.assign(static_cast<size_t>(W) * H, 0);
+    depth.assign(static_cast<size_t>(W * H), 1.0);
+    uncertain.assign(static_cast<size_t>(W * H), 0);
     for (int y = 0; y < H; ++y)
         for (int x = 0; x < W; ++x) {
             const double nx = (x + 0.5) / W * 2 - 1, ny = (y + 0.5) / H * 2 - 1;
             const V3 dir = c.f + c.s * (nx * c.tanY * c.aspect) + c.u * (ny * c.tanY); // dot(dir, f) == 1
-            const size_t at = static_cast<size_t>(y) * W + x;
+            const size_t at = static_cast<size_t>(y * W + x);
             for (const Tri& t : tris) {
                 const V3 e1 = t.b - t.a, e2 = t.c - t.a, p = cross(dir, e2);
                 const double det = dot(e1, p);
@@ -206,7 +206,7 @@ static void testRasterizer() {
         TcullOcclusion o = makeOcc(W, H, cam.occFlags);
         const std::vector<float> pos = flatten(tris);
         CHECK(rasterize(o, cam.vp, pos.data(), static_cast<uint32_t>(pos.size() / 3)) == TCULL_OK);
-        const auto got = depthOfBuffer(o, static_cast<size_t>(W) * H);
+        const auto got = depthOfBuffer(o, static_cast<size_t>(W * H));
         for (size_t i = 0; i < got.size(); ++i) {
             ++pixels;
             if (unc[i]) {
@@ -272,7 +272,7 @@ static void testBoxes() {
         TcullOcclusion o = makeOcc(W, H, cam.occFlags);
         CHECK(tcullOcclusionRasterizeBoxes(o, &cam.vp, occ.data(), static_cast<uint32_t>(occ.size())) ==
               TCULL_OK);
-        const auto depth = depthOfBuffer(o, static_cast<size_t>(W) * H);
+        const auto depth = depthOfBuffer(o, static_cast<size_t>(W * H));
 
         // rasterizing the boxes is the same as rasterizing their triangles
         {
@@ -330,7 +330,7 @@ static void testBoxes() {
                 const int y1 = std::min(static_cast<int>(std::floor(maxY + pixelSlack)), H - 1);
                 for (int y = y0; y <= y1; ++y)
                     for (int x = x0; x <= x1; ++x)
-                        if (!(depth[static_cast<size_t>(y) * W + x] < minD + depthSlack))
+                        if (!(depth[static_cast<size_t>(y * W + x)] < minD + depthSlack))
                             return false;
                 return true;
             };
